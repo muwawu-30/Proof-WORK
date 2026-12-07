@@ -16,3 +16,8 @@ python app.py
 
 Then open <http://127.0.0.1:5000/>. The Flask development server is for local
 development; use a production WSGI server when deploying.
+
+The app creates `instance/proofwork.sqlite3` and initializes the schema on
+startup. `database.get_db(path)` opens a connection with SQLite foreign keys
+enabled; use it for database access. Store password hashes in `users.password_hash`
+using Flask's password hashing helpers, never plain-text passwords.

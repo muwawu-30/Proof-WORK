@@ -1,0 +1,131 @@
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY,
+    email TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('photographer', 'business', 'admin')),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS photographer_profiles (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    bio TEXT NOT NULL DEFAULT '',
+    skill_level TEXT CHECK (skill_level IS NULL OR skill_level IN ('beginner', 'intermediate', 'advanced')),
+    approval_status TEXT NOT NULL DEFAULT 'pending' CHECK (approval_status IN ('pending', 'approved')),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS business_profiles (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    business_name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    location TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS portfolio_items (
+    id INTEGER PRIMARY KEY,
+    photographer_id INTEGER NOT NULL REFERENCES photographer_profiles(id) ON DELETE CASCADE,
+    image_url TEXT NOT NULL,
+    caption TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS assessments (
+    id INTEGER PRIMARY KEY,
+    photographer_id INTEGER NOT NULL REFERENCES photographer_profiles(id) ON DELETE CASCADE,
+    reviewer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    practical_task_result TEXT,
+    portfolio_review_result TEXT,
+    mentor_interview_result TEXT,
+    recommended_skill_level TEXT CHECK (recommended_skill_level IS NULL OR recommended_skill_level IN ('beginner', 'intermediate', 'advanced')),
+    notes TEXT NOT NULL DEFAULT '',
+    assessed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS projects (
+    id INTEGER PRIMARY KEY,
+    business_id INTEGER NOT NULL REFERENCES business_profiles(id) ON DELETE RESTRICT,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    shoot_type TEXT NOT NULL,
+    location TEXT NOT NULL,
+    deadline TEXT,
+    budget_amount REAL CHECK (budget_amount IS NULL OR budget_amount >= 0),
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'in_progress', 'completed', 'cancelled')),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS applications (
+    id INTEGER PRIMARY KEY,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    photographer_id INTEGER NOT NULL REFERENCES photographer_profiles(id) ON DELETE RESTRICT,
+    message TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'rejected', 'withdrawn')),
+    agreed_amount REAL CHECK (agreed_amount IS NULL OR agreed_amount >= 0),
+    payment_status TEXT NOT NULL DEFAULT 'unpaid' CHECK (payment_status IN ('unpaid', 'paid')),
+    paid_date TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (project_id, photographer_id),
+    CHECK ((payment_status = 'paid' AND paid_date IS NOT NULL) OR (payment_status = 'unpaid' AND paid_date IS NULL))
+);
+
+CREATE TABLE IF NOT EXISTS ratings (
+    id INTEGER PRIMARY KEY,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    rater_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    rated_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    skill_score INTEGER NOT NULL CHECK (skill_score BETWEEN 1 AND 5),
+    performance_score INTEGER NOT NULL CHECK (performance_score BETWEEN 1 AND 5),
+    comment TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CHECK (rater_id <> rated_user_id),
+    UNIQUE (project_id, rater_id, rated_user_id)
+);
+
+-- Ratings can only be exchanged by the business and accepted photographer
+-- on a completed project. Either participant may be the rater.
+CREATE TRIGGER IF NOT EXISTS validate_rating_participants_insert
+BEFORE INSERT ON ratings
+BEGIN
+    SELECT CASE WHEN NOT EXISTS (
+        SELECT 1
+        FROM projects AS p
+        JOIN business_profiles AS b ON b.id = p.business_id
+        JOIN applications AS a ON a.project_id = p.id AND a.status = 'accepted'
+        JOIN photographer_profiles AS ph ON ph.id = a.photographer_id
+        WHERE p.id = NEW.project_id
+          AND p.status = 'completed'
+          AND (
+              (NEW.rater_id = b.user_id AND NEW.rated_user_id = ph.user_id)
+              OR (NEW.rater_id = ph.user_id AND NEW.rated_user_id = b.user_id)
+          )
+    ) THEN RAISE(ABORT, 'rating participants must be the business and accepted photographer on a completed project') END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS validate_rating_participants_update
+BEFORE UPDATE OF project_id, rater_id, rated_user_id ON ratings
+BEGIN
+    SELECT CASE WHEN NOT EXISTS (
+        SELECT 1
+        FROM projects AS p
+        JOIN business_profiles AS b ON b.id = p.business_id
+        JOIN applications AS a ON a.project_id = p.id AND a.status = 'accepted'
+        JOIN photographer_profiles AS ph ON ph.id = a.photographer_id
+        WHERE p.id = NEW.project_id
+          AND p.status = 'completed'
+          AND (
+              (NEW.rater_id = b.user_id AND NEW.rated_user_id = ph.user_id)
+              OR (NEW.rater_id = ph.user_id AND NEW.rated_user_id = b.user_id)
+          )
+    ) THEN RAISE(ABORT, 'rating participants must be the business and accepted photographer on a completed project') END;
+END;
+
+CREATE INDEX IF NOT EXISTS idx_portfolio_photographer ON portfolio_items(photographer_id);
+CREATE INDEX IF NOT EXISTS idx_assessments_photographer ON assessments(photographer_id);
+CREATE INDEX IF NOT EXISTS idx_projects_business_status ON projects(business_id, status);
+CREATE INDEX IF NOT EXISTS idx_applications_project_status ON applications(project_id, status);
+CREATE INDEX IF NOT EXISTS idx_ratings_rated_user ON ratings(rated_user_id);
