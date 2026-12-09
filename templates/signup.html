@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Create an account | Proof Work{% endblock %}
+{% block content %}<section class="form-wrap"><p class="eyebrow">Get started</p><h1>Create your account</h1><p class="muted">Choose how you’ll use Proof Work. You can complete your profile after signing in.</p>
+  <form class="card form" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Email<input type="email" name="email" required autocomplete="email" value="{{ request.form.get('email', '') }}"></label>
+    <label>Password<input type="password" name="password" required minlength="8" autocomplete="new-password"></label>
+    <label>Account type<select name="role" required><option value="">Choose a role</option><option value="photographer" {% if request.form.get('role') == 'photographer' %}selected{% endif %}>Photographer</option><option value="business" {% if request.form.get('role') == 'business' %}selected{% endif %}>Fashion business</option></select></label>
+    <label>Business name <span class="muted">(for business accounts)</span><input name="business_name" value="{{ request.form.get('business_name', '') }}"></label>
+    <button class="button primary" type="submit">Sign up</button>
+  </form><p>Already have an account? <a href="{{ url_for('login') }}">Log in</a></p></section>{% endblock %}

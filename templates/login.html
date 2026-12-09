@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}Log in | Proof Work{% endblock %}
+{% block content %}<section class="form-wrap"><p class="eyebrow">Welcome back</p><h1>Log in to Proof Work</h1><p class="muted">Continue to your photographer or business workspace.</p>
+  <form class="card form" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Email<input type="email" name="email" required autocomplete="email" value="{{ request.form.get('email', '') }}"></label>
+    <label>Password<input type="password" name="password" required autocomplete="current-password"></label>
+    <button class="button primary" type="submit">Log in</button>
+  </form><p>New to Proof Work? <a href="{{ url_for('signup') }}">Create an account</a></p></section>{% endblock %}

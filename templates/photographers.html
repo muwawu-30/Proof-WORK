@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Browse photographers | Proof Work{% endblock %}
+{% block content %}
+<p class="eyebrow">Talent directory</p><h1>Browse photographers</h1>
+<p class="lead">Review portfolios, assessed skill levels, and project feedback before choosing who to work with.</p>
+<form class="search-row" method="get"><label class="sr-only" for="q">Search photographers</label><input id="q" name="q" value="{{ query }}" placeholder="Name, location, or speciality"><button class="button primary">Search</button></form>
+{% if people %}<div class="cards">
+{% for person in people %}<article class="card">
+  <div class="section-title"><div class="person-heading">{% if person.profile_image %}<img class="profile-photo small-photo" src="{{ person.profile_image }}" alt="">{% endif %}<div><h2>{{ person.full_name or 'Photographer' }}</h2><p class="muted">{{ person.location or 'Location not added' }}</p></div></div><span class="pill">{{ person.skill_level|title if person.skill_level else 'Not assessed' }}</span></div>
+  <p>{{ person.specialties or 'Photography' }}{% if person.experience %} · {{ person.experience }}{% endif %}</p>
+  <div class="stats compact"><div class="stat"><span>Skill rating</span><strong>{% if person.skill_rating %}{{ person.skill_rating }} / 5{% else %}Not assessed{% endif %}</strong></div><div class="stat"><span>Performance rating</span><strong>{% if person.completed_reviews %}{{ '%.1f'|format(person.performance_rating) }} / 5{% else %}No project history{% endif %}</strong></div></div>
+  {% if portfolios[person.id] %}<div class="mini-gallery">{% for item in portfolios[person.id] %}<img src="{{ item.image_url }}" alt="{{ item.title or item.caption }}">{% endfor %}</div>{% endif %}
+  <a class="button secondary small" href="{{ url_for('photographer_detail', photographer_id=person.id) }}">View profile and portfolio</a>
+</article>{% endfor %}</div>{% else %}<div class="empty">No photographer profiles match that search.</div>{% endif %}
+{% endblock %}

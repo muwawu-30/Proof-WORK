@@ -1,14 +1,18 @@
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Proof Work</title>
-  </head>
-  <body>
-    <main>
-      <h1>Proof Work</h1>
-      <p>Real photography experience starts here.</p>
-    </main>
-  </body>
-</html>
+{% extends "base.html" %}
+{% block title %}Proof Work | Photography experience starts here{% endblock %}
+{% block content %}
+<section class="hero">
+  <div><p class="eyebrow">Demonstrated ability. Real opportunity.</p><h1>Real photography experience starts here.</h1>
+    <p class="lead">Proof Work connects emerging photographers with fashion retailers through assessed skills, visible portfolios, and real projects.</p>
+    <div class="actions"><a class="button primary" href="{{ url_for('signup') }}">Join Proof Work</a><a class="button secondary" href="{{ url_for('login') }}">Log in</a></div>
+    <p class="muted">For photographers building a track record and fashion businesses finding creative partners.</p>
+  </div>
+  <div class="hero-art"><div class="art-note"><strong>Skill, assessed</strong><span>Portfolio · practical task · mentor review</span></div><div class="art-note note-two"><strong>Opportunity, connected</strong><span>Project brief to client feedback</span></div></div>
+</section>
+<section class="three-cards">
+  <article class="card"><span class="step">01 · Show</span><h2>Make your work visible</h2><p>Create a professional profile and build a portfolio that shows what you can do.</p></article>
+  <article class="card"><span class="step">02 · Prove</span><h2>Build skills credibility</h2><p>Skill level is informed by portfolio review, a practical task, and mentor assessment.</p></article>
+  <article class="card"><span class="step">03 · Grow</span><h2>Earn a project record</h2><p>Complete projects and receive feedback that builds a separate performance history.</p></article>
+</section>
+<section class="callout"><div><p class="eyebrow">Ready to get started?</p><h2>Your next opportunity starts with your work.</h2></div><a class="button primary" href="{{ url_for('signup') }}">Create an account</a></section>
+{% endblock %}

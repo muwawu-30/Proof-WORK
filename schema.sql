@@ -12,6 +12,11 @@ CREATE TABLE IF NOT EXISTS photographer_profiles (
     id INTEGER PRIMARY KEY,
     user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
     bio TEXT NOT NULL DEFAULT '',
+    full_name TEXT NOT NULL DEFAULT '',
+    location TEXT NOT NULL DEFAULT '',
+    specialties TEXT NOT NULL DEFAULT '',
+    experience TEXT NOT NULL DEFAULT '',
+    profile_image TEXT NOT NULL DEFAULT '',
     skill_level TEXT CHECK (skill_level IS NULL OR skill_level IN ('beginner', 'intermediate', 'advanced')),
     approval_status TEXT NOT NULL DEFAULT 'pending' CHECK (approval_status IN ('pending', 'approved')),
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -31,6 +36,8 @@ CREATE TABLE IF NOT EXISTS portfolio_items (
     photographer_id INTEGER NOT NULL REFERENCES photographer_profiles(id) ON DELETE CASCADE,
     image_url TEXT NOT NULL,
     caption TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -41,6 +48,7 @@ CREATE TABLE IF NOT EXISTS assessments (
     practical_task_result TEXT,
     portfolio_review_result TEXT,
     mentor_interview_result TEXT,
+    skill_score REAL CHECK (skill_score IS NULL OR skill_score BETWEEN 1 AND 5),
     recommended_skill_level TEXT CHECK (recommended_skill_level IS NULL OR recommended_skill_level IN ('beginner', 'intermediate', 'advanced')),
     notes TEXT NOT NULL DEFAULT '',
     assessed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -51,6 +59,8 @@ CREATE TABLE IF NOT EXISTS projects (
     business_id INTEGER NOT NULL REFERENCES business_profiles(id) ON DELETE RESTRICT,
     title TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
+    deliverables TEXT NOT NULL DEFAULT '',
+    instructions TEXT NOT NULL DEFAULT '',
     shoot_type TEXT NOT NULL,
     location TEXT NOT NULL,
     deadline TEXT,
@@ -84,6 +94,36 @@ CREATE TABLE IF NOT EXISTS ratings (
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CHECK (rater_id <> rated_user_id),
     UNIQUE (project_id, rater_id, rated_user_id)
+);
+
+-- Project delivery and separate post-project reviews. Skill is assessed by
+-- mentors; project reviews record performance and two-way client feedback.
+CREATE TABLE IF NOT EXISTS project_submissions (
+    id INTEGER PRIMARY KEY,
+    project_id INTEGER NOT NULL UNIQUE REFERENCES projects(id) ON DELETE CASCADE,
+    photographer_id INTEGER NOT NULL REFERENCES photographer_profiles(id) ON DELETE RESTRICT,
+    submission_note TEXT NOT NULL DEFAULT '',
+    submitted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS submission_items (
+    id INTEGER PRIMARY KEY,
+    submission_id INTEGER NOT NULL REFERENCES project_submissions(id) ON DELETE CASCADE,
+    image_url TEXT NOT NULL,
+    caption TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS project_reviews (
+    id INTEGER PRIMARY KEY,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    reviewer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    reviewee_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    performance_score INTEGER NOT NULL CHECK (performance_score BETWEEN 1 AND 5),
+    comment TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CHECK (reviewer_id <> reviewee_id),
+    UNIQUE (project_id, reviewer_id, reviewee_id)
 );
 
 -- Ratings can only be exchanged by the business and accepted photographer
