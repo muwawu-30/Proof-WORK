@@ -7,6 +7,10 @@ import math
 import os
 import secrets
 import sqlite3
+import ssl
+import smtplib
+from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
 from functools import wraps
 from pathlib import Path
 
@@ -28,6 +32,13 @@ def create_app(test_config: dict | None = None) -> Flask:
         DATABASE=str(Path(app.instance_path) / "proofwork.sqlite3"),
         SECRET_KEY=os.environ.get("PROOFWORK_SECRET_KEY") or "dev-only-change-me",
         MAX_CONTENT_LENGTH=32 * 1024 * 1024,
+        PROOFWORK_EMAIL_MODE=os.environ.get("PROOFWORK_EMAIL_MODE", "auto").strip().lower(),
+        SMTP_HOST=os.environ.get("SMTP_HOST", "").strip(),
+        SMTP_PORT=int(os.environ.get("SMTP_PORT", "587")),
+        SMTP_USERNAME=os.environ.get("SMTP_USERNAME", ""),
+        SMTP_PASSWORD=os.environ.get("SMTP_PASSWORD", ""),
+        SMTP_FROM_EMAIL=os.environ.get("SMTP_FROM_EMAIL", "").strip(),
+        SMTP_USE_TLS=os.environ.get("SMTP_USE_TLS", "true").lower() in {"1", "true", "yes", "on"},
     )
     if test_config:
         app.config.update(test_config)
@@ -43,6 +54,79 @@ def create_app(test_config: dict | None = None) -> Flask:
         return token
 
     app.jinja_env.globals["csrf_token"] = csrf_token
+
+    def issue_email_code(db: sqlite3.Connection, user_id: int | None, email: str, purpose: str) -> str | None:
+        recent = db.execute(
+            "SELECT COUNT(*) FROM email_challenges WHERE email=? AND purpose=? AND created_at >= datetime('now', '-60 seconds')",
+            (email, purpose),
+        ).fetchone()[0]
+        daily = db.execute(
+            "SELECT COUNT(*) FROM email_challenges WHERE email=? AND purpose=? AND created_at >= datetime('now', '-1 day')",
+            (email, purpose),
+        ).fetchone()[0]
+        if recent or daily >= 10:
+            return None
+        now = datetime.now(timezone.utc)
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        db.execute(
+            "UPDATE email_challenges SET used_at=? WHERE email=? AND purpose=? AND used_at IS NULL",
+            (now.isoformat(timespec="seconds"), email, purpose),
+        )
+        db.execute(
+            "INSERT INTO email_challenges (user_id, email, purpose, code_hash, expires_at) VALUES (?, ?, ?, ?, ?)",
+            (user_id, email, purpose, generate_password_hash(code), (now + timedelta(minutes=10)).isoformat(timespec="seconds")),
+        )
+        return code
+
+    def deliver_email_code(email: str, purpose: str, code: str) -> None:
+        mode = app.config["PROOFWORK_EMAIL_MODE"]
+        if mode not in {"auto", "console", "smtp"}:
+            raise RuntimeError("PROOFWORK_EMAIL_MODE must be auto, console, or smtp")
+        host = app.config["SMTP_HOST"]
+        from_email = app.config["SMTP_FROM_EMAIL"]
+        smtp_configured = any((host, from_email, app.config["SMTP_USERNAME"], app.config["SMTP_PASSWORD"]))
+        if mode == "console" or (mode == "auto" and not smtp_configured):
+            print(f"[Proof Work {purpose}] to={email} code={code} (expires in 10 minutes)", flush=True)
+            return
+        if not host or not from_email:
+            raise RuntimeError("SMTP_HOST and SMTP_FROM_EMAIL are required when SMTP delivery is enabled")
+        if bool(app.config["SMTP_USERNAME"]) != bool(app.config["SMTP_PASSWORD"]):
+            raise RuntimeError("Set both SMTP_USERNAME and SMTP_PASSWORD, or leave both blank")
+        message = EmailMessage()
+        message["Subject"] = "Verify your Proof Work email" if purpose == "verify_email" else "Reset your Proof Work password"
+        message["From"] = from_email
+        message["To"] = email
+        action = "verify your email address" if purpose == "verify_email" else "reset your password"
+        message.set_content(
+            f"Your Proof Work code to {action} is {code}.\n\n"
+            "Enter this code on Proof Work within 10 minutes. It can only be used once. "
+            "If you did not request this code, you can ignore this email."
+        )
+        context = ssl.create_default_context()
+        with smtplib.SMTP(host, app.config["SMTP_PORT"], timeout=20) as client:
+            if app.config["SMTP_USE_TLS"]:
+                client.starttls(context=context)
+            if app.config["SMTP_USERNAME"]:
+                client.login(app.config["SMTP_USERNAME"], app.config["SMTP_PASSWORD"])
+            client.send_message(message)
+
+    def check_email_code(db: sqlite3.Connection, email: str, purpose: str, code: str):
+        challenge = db.execute(
+            "SELECT * FROM email_challenges WHERE email=? AND purpose=? AND used_at IS NULL "
+            "AND attempts_remaining>0 ORDER BY id DESC LIMIT 1",
+            (email, purpose),
+        ).fetchone()
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        if challenge is None:
+            return None
+        if challenge["expires_at"] <= now:
+            db.execute("UPDATE email_challenges SET used_at=?, attempts_remaining=0 WHERE id=?", (now, challenge["id"]))
+            return None
+        if not check_password_hash(challenge["code_hash"], code):
+            db.execute("UPDATE email_challenges SET attempts_remaining=attempts_remaining-1 WHERE id=?", (challenge["id"],))
+            return None
+        db.execute("UPDATE email_challenges SET used_at=? WHERE id=?", (now, challenge["id"]))
+        return challenge
 
     @app.before_request
     def check_csrf() -> None:
@@ -72,26 +156,86 @@ def create_app(test_config: dict | None = None) -> Flask:
             elif role == "business" and not business_name:
                 flash("Enter your business name.", "error")
             else:
+                code = None
+                signup_error = None
                 try:
                     with get_db(app.config["DATABASE"]) as db:
-                        cursor = db.execute(
-                            "INSERT INTO users (email, password_hash, role) VALUES (?, ?, ?)",
-                            (email, generate_password_hash(password), role),
-                        )
-                        user_id = cursor.lastrowid
-                        if role == "photographer":
-                            db.execute("INSERT INTO photographer_profiles (user_id) VALUES (?)", (user_id,))
+                        existing = db.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
+                        if existing and existing["email_verified_at"]:
+                            signup_error = "An account with that email already exists. Log in or reset its password."
+                        elif existing and existing["role"] != role:
+                            signup_error = f"This unverified email is registered as a {existing['role']} account. Re-register using that account type."
                         else:
-                            db.execute(
-                                "INSERT INTO business_profiles (user_id, business_name) VALUES (?, ?)",
-                                (user_id, business_name),
-                            )
+                            if existing:
+                                user_id = existing["id"]
+                                db.execute("UPDATE users SET password_hash=? WHERE id=?", (generate_password_hash(password), user_id))
+                                if role == "business":
+                                    db.execute("UPDATE business_profiles SET business_name=? WHERE user_id=?", (business_name, user_id))
+                            else:
+                                cursor = db.execute(
+                                    "INSERT INTO users (email, password_hash, role, email_verified_at) VALUES (?, ?, ?, NULL)",
+                                    (email, generate_password_hash(password), role),
+                                )
+                                user_id = cursor.lastrowid
+                                if role == "photographer":
+                                    db.execute("INSERT INTO photographer_profiles (user_id) VALUES (?)", (user_id,))
+                                else:
+                                    db.execute("INSERT INTO business_profiles (user_id, business_name) VALUES (?, ?)", (user_id, business_name))
+                            code = issue_email_code(db, user_id, email, "verify_email")
                 except sqlite3.IntegrityError:
                     flash("An account with that email already exists.", "error")
                 else:
-                    flash("Account created. You can now log in.", "success")
-                    return redirect(url_for("login"))
+                    if signup_error:
+                        flash(signup_error, "error")
+                    else:
+                        session["pending_verification_email"] = email
+                        if code:
+                            try:
+                                deliver_email_code(email, "verify_email", code)
+                            except Exception:
+                                app.logger.exception("Unable to send verification email")
+                        flash("We sent a verification code if delivery is available. Enter it below, or request another code after the resend cooldown.", "success")
+                        return redirect(url_for("verify_email"))
         return render_template("signup.html")
+
+    @app.route("/verify-email", methods=["GET", "POST"])
+    def verify_email() -> str:
+        email = (request.form.get("email") if request.method == "POST" else request.args.get("email")) or session.get("pending_verification_email", "")
+        email = email.strip().lower()
+        if request.method == "POST":
+            code = request.form.get("code", "").strip()
+            with get_db(app.config["DATABASE"]) as db:
+                user = db.execute("SELECT id, role, email_verified_at FROM users WHERE email=?", (email,)).fetchone()
+                challenge = check_email_code(db, email, "verify_email", code) if user and not user["email_verified_at"] else None
+                if challenge and user:
+                    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+                    db.execute("UPDATE users SET email_verified_at=? WHERE id=?", (now, user["id"]))
+            if challenge and user:
+                session.clear()
+                session["user_id"] = user["id"]
+                session["role"] = user["role"]
+                flash("Email verified. Your Proof Work account is ready.", "success")
+                destination = {"photographer": "photographer_dashboard", "business": "business_dashboard", "admin": "admin_dashboard"}[user["role"]]
+                return redirect(url_for(destination))
+            flash("That code is invalid, expired, or has used its allowed attempts. Request a new code and try again.", "error")
+        return render_template("verify_email.html", email=email)
+
+    @app.post("/verify-email/resend")
+    def resend_verification():
+        email = request.form.get("email", "").strip().lower()
+        code = None
+        with get_db(app.config["DATABASE"]) as db:
+            user = db.execute("SELECT id, email_verified_at FROM users WHERE email=?", (email,)).fetchone()
+            if user and not user["email_verified_at"]:
+                code = issue_email_code(db, user["id"], email, "verify_email")
+        if code:
+            try:
+                deliver_email_code(email, "verify_email", code)
+            except Exception:
+                app.logger.exception("Unable to send verification email")
+        session["pending_verification_email"] = email
+        flash("If this email needs verification, a new code will be sent when the resend limit allows it.", "success")
+        return redirect(url_for("verify_email", email=email))
 
     @app.route("/login", methods=["GET", "POST"])
     def login() -> str:
@@ -102,13 +246,57 @@ def create_app(test_config: dict | None = None) -> Flask:
                 user = db.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
             if user is None or not check_password_hash(user["password_hash"], password):
                 flash("Email or password is incorrect.", "error")
+            elif not user["email_verified_at"]:
+                session["pending_verification_email"] = email
+                flash("Verify your email address before logging in.", "error")
+                return redirect(url_for("verify_email"))
             else:
                 session.clear()
                 session["user_id"] = user["id"]
                 session["role"] = user["role"]
-                destination = {"photographer": "photographer_dashboard", "business": "business_dashboard", "admin": "admin_dashboard"}[user["role"]]
-                return redirect(url_for(destination))
+                return redirect(url_for({"photographer": "photographer_dashboard", "business": "business_dashboard", "admin": "admin_dashboard"}[user["role"]]))
         return render_template("login.html")
+
+    @app.route("/forgot-password", methods=["GET", "POST"])
+    def forgot_password() -> str:
+        if request.method == "POST":
+            email = request.form.get("email", "").strip().lower()
+            code = None
+            with get_db(app.config["DATABASE"]) as db:
+                user = db.execute("SELECT id FROM users WHERE email=?", (email,)).fetchone()
+                if user:
+                    code = issue_email_code(db, user["id"], email, "reset_password")
+            if code:
+                try:
+                    deliver_email_code(email, "reset_password", code)
+                except Exception:
+                    app.logger.exception("Unable to send password reset email")
+            flash("If an account exists for that email, a password reset code will be sent when delivery is available.", "success")
+            return redirect(url_for("reset_password"))
+        return render_template("forgot_password.html")
+
+    @app.route("/reset-password", methods=["GET", "POST"])
+    def reset_password() -> str:
+        if request.method == "POST":
+            email = request.form.get("email", "").strip().lower()
+            code = request.form.get("code", "").strip()
+            password = request.form.get("password", "")
+            confirmation = request.form.get("confirm_password", "")
+            if len(password) < 8 or password != confirmation:
+                flash("Use a password with at least 8 characters and make both password fields match.", "error")
+            else:
+                with get_db(app.config["DATABASE"]) as db:
+                    challenge = check_email_code(db, email, "reset_password", code)
+                    if challenge:
+                        user = db.execute("SELECT id FROM users WHERE id=? AND email=?", (challenge["user_id"], email)).fetchone()
+                        if user:
+                            db.execute("UPDATE users SET password_hash=? WHERE id=?", (generate_password_hash(password), user["id"]))
+                            db.execute("UPDATE email_challenges SET used_at=? WHERE email=? AND purpose='reset_password' AND used_at IS NULL", (datetime.now(timezone.utc).isoformat(timespec="seconds"), email))
+                if challenge and user:
+                    flash("Your password has been changed. Log in with the new password.", "success")
+                    return redirect(url_for("login"))
+                flash("The email and code do not match a valid, unused reset request, or the code has expired.", "error")
+        return render_template("reset_password.html", email=request.form.get("email", ""))
 
     @app.post("/logout")
     def logout():
@@ -148,7 +336,7 @@ def create_app(test_config: dict | None = None) -> Flask:
             else:
                 pending = db.execute(
                     "SELECT ph.id, ph.full_name, u.email FROM photographer_profiles ph "
-                    "JOIN users u ON u.id=ph.user_id WHERE NOT EXISTS "
+                    "JOIN users u ON u.id=ph.user_id WHERE u.email_verified_at IS NOT NULL AND NOT EXISTS "
                     "(SELECT 1 FROM assessments a WHERE a.photographer_id=ph.id) ORDER BY ph.created_at"
                 ).fetchall()
                 context = {"pending_profiles": pending}
@@ -304,7 +492,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                 if not exists:
                     abort(404)
                 db.execute("INSERT INTO assessments (photographer_id, reviewer_id, portfolio_review_result, practical_task_result, mentor_interview_result, skill_score, recommended_skill_level, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (photographer_id, session["user_id"], request.form.get("portfolio_review_result", "").strip(), request.form.get("practical_task_result", "").strip(), request.form.get("mentor_interview_result", "").strip(), skill_score, level, request.form.get("notes", "").strip()))
-                db.execute("UPDATE photographer_profiles SET skill_level=?, approval_status='approved' WHERE id=?", (level, photographer_id))
+                db.execute("UPDATE photographer_profiles SET skill_level=? WHERE id=?", (level, photographer_id))
                 flash("Assessment recorded and skill level updated.", "success")
                 return redirect(url_for("assessments"))
             candidates = db.execute("SELECT ph.*, u.email FROM photographer_profiles ph JOIN users u ON u.id=ph.user_id ORDER BY ph.full_name").fetchall()
@@ -514,8 +702,9 @@ def create_app(test_config: dict | None = None) -> Flask:
         try:
             with get_db(app.config["DATABASE"]) as db:
                 db.execute(
-                    "INSERT INTO users (email, password_hash, role) VALUES (?, ?, 'admin')",
-                    (email, generate_password_hash(password)),
+                    "INSERT INTO users (email, password_hash, role, email_verified_at) "
+                    "VALUES (?, ?, 'admin', ?)",
+                    (email, generate_password_hash(password), datetime.now(timezone.utc).isoformat(timespec="seconds")),
                 )
         except sqlite3.IntegrityError as error:
             raise click.ClickException("An account with that email already exists.") from error

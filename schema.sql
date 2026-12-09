@@ -5,6 +5,24 @@ CREATE TABLE IF NOT EXISTS users (
     email TEXT NOT NULL COLLATE NOCASE UNIQUE,
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL CHECK (role IN ('photographer', 'business', 'admin')),
+    email_verified_at TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS app_migrations (
+    version INTEGER PRIMARY KEY,
+    applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS email_challenges (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    email TEXT NOT NULL COLLATE NOCASE,
+    purpose TEXT NOT NULL CHECK (purpose IN ('verify_email', 'reset_password')),
+    code_hash TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    attempts_remaining INTEGER NOT NULL DEFAULT 5 CHECK (attempts_remaining BETWEEN 0 AND 5),
+    used_at TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -18,7 +36,6 @@ CREATE TABLE IF NOT EXISTS photographer_profiles (
     experience TEXT NOT NULL DEFAULT '',
     profile_image TEXT NOT NULL DEFAULT '',
     skill_level TEXT CHECK (skill_level IS NULL OR skill_level IN ('beginner', 'intermediate', 'advanced')),
-    approval_status TEXT NOT NULL DEFAULT 'pending' CHECK (approval_status IN ('pending', 'approved')),
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -169,3 +186,4 @@ CREATE INDEX IF NOT EXISTS idx_assessments_photographer ON assessments(photograp
 CREATE INDEX IF NOT EXISTS idx_projects_business_status ON projects(business_id, status);
 CREATE INDEX IF NOT EXISTS idx_applications_project_status ON applications(project_id, status);
 CREATE INDEX IF NOT EXISTS idx_ratings_rated_user ON ratings(rated_user_id);
+CREATE INDEX IF NOT EXISTS idx_email_challenges_email_purpose ON email_challenges(email, purpose, created_at);
