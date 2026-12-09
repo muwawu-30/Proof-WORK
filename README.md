@@ -1,6 +1,6 @@
-# Proof Work
+# GetProVen
 
-Proof Work connects emerging photographers with fashion retailers looking for
+GetProVen connects emerging photographers with fashion retailers looking for
 photography help. This repository contains the initial Flask application.
 
 ## Run locally

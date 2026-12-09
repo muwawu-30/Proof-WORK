@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% block title %}Proof Work | Photography experience starts here{% endblock %}
+{% block title %}{{ brand_name }} | Photography experience starts here{% endblock %}
 {% block content %}
 <section class="hero">
   <div><p class="eyebrow">Demonstrated ability. Real opportunity.</p><h1>Real photography experience starts here.</h1>
-    <p class="lead">Proof Work connects emerging photographers with fashion retailers through assessed skills, visible portfolios, and real projects.</p>
-    <div class="actions"><a class="button primary" href="{{ url_for('signup') }}">Join Proof Work</a><a class="button secondary" href="{{ url_for('login') }}">Log in</a></div>
+    <p class="lead">{{ brand_name }} connects emerging photographers with fashion retailers through assessed skills, visible portfolios, and real projects.</p>
+    <div class="actions"><a class="button primary" href="{{ url_for('signup') }}">Join {{ brand_name }}</a><a class="button secondary" href="{{ url_for('login') }}">Log in</a></div>
     <p class="muted">For photographers building a track record and fashion businesses finding creative partners.</p>
   </div>
   <div class="hero-art"><div class="art-note"><strong>Skill, assessed</strong><span>Portfolio · practical task · mentor review</span></div><div class="art-note note-two"><strong>Opportunity, connected</strong><span>Project brief to client feedback</span></div></div>

@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block title %}{{ 'Professional' if role == 'photographer' else 'Business' }} profile | Proof Work{% endblock %}
+{% extends "base.html" %}{% block title %}{{ 'Professional' if role == 'photographer' else 'Business' }} profile | {{ brand_name }}{% endblock %}
 {% block content %}<section class="form-wrap wide"><p class="eyebrow">Your profile</p><h1>{{ 'Professional profile' if role == 'photographer' else 'Business profile' }}</h1><p class="muted">Keep your information current so the right people can find and work with you.</p>
 <form class="card form" method="post" enctype="multipart/form-data"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 {% if role == 'photographer' %}

@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block title %}{{ person.full_name or 'Photographer' }} | Proof Work{% endblock %}
+{% extends "base.html" %}{% block title %}{{ person.full_name or 'Photographer' }} | {{ brand_name }}{% endblock %}
 {% block content %}<p class="eyebrow">Professional profile</p><section class="card profile-card">
 <div class="person-heading">{% if person.profile_image %}<img class="profile-photo" src="{{ person.profile_image }}" alt="">{% endif %}<div><h1>{{ person.full_name or 'Photographer' }}</h1><p class="lead">{{ person.location or 'Location not added' }} · {{ person.specialties or 'Photography' }}</p></div></div>
 {% if person.experience %}<p><strong>Experience:</strong> {{ person.experience }}</p>{% endif %}<p>{{ person.bio or 'This photographer has not added an introduction yet.' }}</p>

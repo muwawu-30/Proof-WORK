@@ -1,7 +1,7 @@
-# Proof Work: Project Brief
+# GetProVen: Project Brief
 
 ## 1. Overview
-Proof Work is a skills-based professional platform that connects young
+GetProVen is a skills-based professional platform that connects young
 photographers with small and medium fashion retailers who need photography
 help. Young people gain real, verified experience for their portfolios.
 Businesses get affordable, trustworthy talent. This is a real working

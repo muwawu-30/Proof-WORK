@@ -29,6 +29,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     """Create and configure the Flask application."""
     app = Flask(__name__)
     app.config.from_mapping(
+        BRAND_NAME="GetProVen",
         DATABASE=str(Path(app.instance_path) / "proofwork.sqlite3"),
         SECRET_KEY=os.environ.get("PROOFWORK_SECRET_KEY") or "dev-only-change-me",
         MAX_CONTENT_LENGTH=32 * 1024 * 1024,
@@ -54,6 +55,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         return token
 
     app.jinja_env.globals["csrf_token"] = csrf_token
+    app.jinja_env.globals["brand_name"] = app.config["BRAND_NAME"]
 
     def issue_email_code(db: sqlite3.Connection, user_id: int | None, email: str, purpose: str) -> str | None:
         recent = db.execute(
@@ -86,20 +88,20 @@ def create_app(test_config: dict | None = None) -> Flask:
         from_email = app.config["SMTP_FROM_EMAIL"]
         smtp_configured = any((host, from_email, app.config["SMTP_USERNAME"], app.config["SMTP_PASSWORD"]))
         if mode == "console" or (mode == "auto" and not smtp_configured):
-            print(f"[Proof Work {purpose}] to={email} code={code} (expires in 10 minutes)", flush=True)
+            print(f"[{app.config['BRAND_NAME']} {purpose}] to={email} code={code} (expires in 10 minutes)", flush=True)
             return
         if not host or not from_email:
             raise RuntimeError("SMTP_HOST and SMTP_FROM_EMAIL are required when SMTP delivery is enabled")
         if bool(app.config["SMTP_USERNAME"]) != bool(app.config["SMTP_PASSWORD"]):
             raise RuntimeError("Set both SMTP_USERNAME and SMTP_PASSWORD, or leave both blank")
         message = EmailMessage()
-        message["Subject"] = "Verify your Proof Work email" if purpose == "verify_email" else "Reset your Proof Work password"
+        message["Subject"] = f"Verify your {app.config['BRAND_NAME']} email" if purpose == "verify_email" else f"Reset your {app.config['BRAND_NAME']} password"
         message["From"] = from_email
         message["To"] = email
         action = "verify your email address" if purpose == "verify_email" else "reset your password"
         message.set_content(
-            f"Your Proof Work code to {action} is {code}.\n\n"
-            "Enter this code on Proof Work within 10 minutes. It can only be used once. "
+            f"Your {app.config['BRAND_NAME']} code to {action} is {code}.\n\n"
+            f"Enter this code on {app.config['BRAND_NAME']} within 10 minutes. It can only be used once. "
             "If you did not request this code, you can ignore this email."
         )
         context = ssl.create_default_context()
@@ -214,7 +216,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                 session.clear()
                 session["user_id"] = user["id"]
                 session["role"] = user["role"]
-                flash("Email verified. Your Proof Work account is ready.", "success")
+                flash(f"Email verified. Your {app.config['BRAND_NAME']} account is ready.", "success")
                 destination = {"photographer": "photographer_dashboard", "business": "business_dashboard", "admin": "admin_dashboard"}[user["role"]]
                 return redirect(url_for(destination))
             flash("That code is invalid, expired, or has used its allowed attempts. Request a new code and try again.", "error")

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Create an account | Proof Work{% endblock %}
+{% block title %}Create an account | {{ brand_name }}{% endblock %}
 {% block content %}<section class="form-wrap"><p class="eyebrow">Get started</p><h1>Create your account</h1><p class="muted">Verify your email address to start using the marketplace.</p>
   <form class="card form" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label>Email<input type="email" name="email" required autocomplete="email" value="{{ request.form.get('email', '') }}"></label>

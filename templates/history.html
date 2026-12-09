@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block title %}Project history | Proof Work{% endblock %}
+{% extends "base.html" %}{% block title %}Project history | {{ brand_name }}{% endblock %}
 {% block content %}<p class="eyebrow">Professional record</p><h1>Completed project history</h1><p class="lead">Real project outcomes and feedback build a track record over time.</p>
 {% if performance %}<div class="stat"><span>Performance rating</span><strong>{% if performance.total %}{{ '%.1f'|format(performance.score) }} / 5{% else %}No recorded project history{% endif %}</strong></div>{% endif %}
 {% if projects %}<div class="cards section">{% for project in projects %}<article class="card"><span class="pill">Completed</span><h2><a href="{{ url_for('project_detail', project_id=project.id) }}">{{ project.title }}</a></h2><p class="muted">{% if session.get('role') == 'photographer' %}{{ project.business_name }}{% else %}{{ project.full_name or 'Photographer' }}{% endif %} · {{ project.location }}</p><p>{{ project.submission_note }}</p>
