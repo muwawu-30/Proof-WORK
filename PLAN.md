@@ -39,4 +39,5 @@
 - [x] Added beginner PythonAnywhere instructions and the exact WSGI import block in `DEPLOY.md`.
 - [x] Installed `requirements.txt` in a fresh temporary virtualenv; all 15 tests, compilation, WSGI import, and local HTTP checks pass.
 - [x] Committed deployment code and tests as `cd57287` (`feat: prepare ProVenEthic for PythonAnywhere`).
-- [ ] Commit the deployment runbook and push both changes to GitHub.
+- [x] Committed the runbook as `189b309` (`docs: add PythonAnywhere deployment guide`).
+- [x] Pushed both deployment commits to `origin/master`.
