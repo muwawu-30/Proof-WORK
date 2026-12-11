@@ -23,7 +23,8 @@
 - [x] Updated README, requirements, environment example, and brief with current setup and demo instructions.
 - [x] Confirmed clean diff checks and compiled the Flask/database/test modules. The app and key routes were checked in a fresh server process.
 - [x] Committed the MVP code, templates, assets, and tests as `6529908` (`feat: complete ProVenEthic marketplace MVP`).
-- [ ] Commit the runbook and brief, then push the commits to the configured repository.
+- [x] Committed the brief and runbook as `62c9fe9` (`docs: finalize ProVenEthic MVP guide`).
+- [x] Pushed the MVP commits to `origin/master`.
 
 ## Decisions
 - Payments are agreed directly; the business records paid status and amount after completion.
