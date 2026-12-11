@@ -15,6 +15,8 @@ python app.py
 
 Open <http://127.0.0.1:5000/>. The app initializes `instance/provenethic.sqlite3`. If the older local database exists, it is copied and migrated so current accounts and project history stay available. Uploads are stored in `instance/uploads/`.
 
+To initialize the database explicitly, run `python init_db.py`. Add demo accounts and opportunities with `python init_db.py --seed-demo`.
+
 ## Demo data
 
 In a second terminal, activate the environment and run:
@@ -41,11 +43,13 @@ The command can be repeated; it does not replace existing accounts or projects.
 - Manual agreed payment and paid-status records; no online payment processing.
 - CSRF protection, password hashing, role checks, upload size limits, and a CSRF-protected admin assessment workflow.
 
-Create an admin account from the terminal with `flask --app app create-admin`. Email verification codes print in the server terminal when console email mode is active. Email is sent through SMTP when configured.
+Create an admin account from the terminal with `flask --app app create-admin`. Email verification codes print in the server terminal when console email mode is active. Email is sent through SMTP when configured. For a temporary demo without email delivery, set `PROVENETHIC_SKIP_EMAIL_VERIFICATION=true`; new sign-ups then go straight to their role dashboard.
 
 ## Configuration
 
-Set a private `PROVENETHIC_SECRET_KEY` before deploying. For local development the app uses a development fallback. `PROVENETHIC_EMAIL_MODE` accepts `auto`, `console`, or `smtp` and defaults to `auto`. In `auto` mode, codes print to the terminal unless SMTP settings are present. Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, and `SMTP_USE_TLS` to send email. See [`.env.example`](.env.example) for variable names; it is documentation only and is not loaded by the app.
+The app always runs with debug off. Local development generates a random secret when `PROVENETHIC_SECRET_KEY` is unset. Set `PROVENETHIC_ENV=production` and provide a private secret before deploying; production startup fails if the secret is missing. `PROVENETHIC_EMAIL_MODE` accepts `auto`, `console`, or `smtp` and defaults to `auto`. In `auto` mode, codes print to the terminal unless SMTP settings are present. Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, and `SMTP_USE_TLS` to send email. `PROVENETHIC_DATABASE` can override the default SQLite path. Copy [`.env.example`](.env.example) to `.env` to set local environment values; `.env` is read at startup and ignored by Git.
+
+For PythonAnywhere setup, see [DEPLOY.md](DEPLOY.md). The repository includes `wsgi.py`, which exposes the application as `application` for PythonAnywhere's WSGI server.
 
 Run the automated checks with:
 

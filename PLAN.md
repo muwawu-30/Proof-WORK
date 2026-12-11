@@ -29,3 +29,14 @@
 ## Decisions
 - Payments are agreed directly; the business records paid status and amount after completion.
 - Demo login password is `DemoPass123!`; seed command does not overwrite existing accounts.
+
+## PythonAnywhere deployment
+- [x] Confirmed the current PythonAnywhere manual Flask/WSGI setup and free-tier outbound-network constraints.
+- [x] Set debug off; load secret, database, SMTP, email mode, and demo verification settings from environment variables or `.env`.
+- [x] Require a production secret and use secure session cookies in production; keep a random local-development secret fallback.
+- [x] Added `init_db.py` with optional idempotent demo seeding, `wsgi.py`, dependency declarations, and secret/database/upload/venv ignores.
+- [x] Added the temporary email-verification bypass, default off.
+- [x] Added beginner PythonAnywhere instructions and the exact WSGI import block in `DEPLOY.md`.
+- [x] Installed `requirements.txt` in a fresh temporary virtualenv; all 15 tests, compilation, WSGI import, and local HTTP checks pass.
+- [x] Committed deployment code and tests as `cd57287` (`feat: prepare ProVenEthic for PythonAnywhere`).
+- [ ] Commit the deployment runbook and push both changes to GitHub.
