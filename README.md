@@ -1,7 +1,6 @@
-# GetProVen
+# ProVenEthic
 
-GetProVen connects emerging photographers with fashion retailers looking for
-photography help. This repository contains the initial Flask application.
+ProVenEthic connects emerging photographers with small and medium fashion retailers that need photography support. Photographers build a portfolio and verified project record; retailers post opportunities and review applicants. The MVP is free to use, with any project payments agreed directly and recorded manually.
 
 ## Run locally
 
@@ -14,59 +13,44 @@ python -m pip install -r requirements.txt
 python app.py
 ```
 
-Then open <http://127.0.0.1:5000/>. The Flask development server is for local
-development; use a production WSGI server when deploying.
+Open <http://127.0.0.1:5000/>. The app initializes `instance/provenethic.sqlite3`. If the older local database exists, it is copied and migrated so current accounts and project history stay available. Uploads are stored in `instance/uploads/`.
 
-The app creates `instance/proofwork.sqlite3` and initializes or migrates the
-schema on startup. `database.get_db(path)` opens a connection with SQLite
-foreign keys enabled; use it for database access. Store password hashes in
-`users.password_hash` using Flask's password hashing helpers, never plain-text
-passwords.
+## Demo data
 
-Set a private `PROOFWORK_SECRET_KEY` environment variable before deploying; the
-development fallback is not suitable for a public server. Create the first
-administrator interactively with `flask --app app create-admin`.
-
-## Current workflows
-
-- Photographers can maintain a profile, upload portfolio images, browse and
-  apply to open projects, submit completed work, and view project history.
-- Fashion businesses can maintain a profile, post projects, compare applicants,
-  select a photographer, review submitted work, complete projects, and exchange
-  feedback.
-- Administrators can record a portfolio review, practical task, mentor review,
-  numeric skill rating, and recommended skill level for each photographer.
-- Skill ratings come from assessments. Performance ratings come from completed
-  projects and business feedback; a new photographer has no performance score
-  until there is project history.
-
-Uploaded portfolio and submission images are stored in `instance/uploads/`.
-Existing SQLite databases receive additive column migrations at startup.
-
-## Email verification
-
-New photographers and businesses verify their email with a six-digit code, then go straight to their dashboard with access to the marketplace. Existing accounts are marked verified during migration, and legacy account/profile approval fields are removed. Skill assessments remain a separate admin workflow and do not block account access.
-
-Verification and password reset codes expire after 10 minutes, are stored as
-password hashes, allow five attempts, and are subject to resend limits. Password
-reset requests use the same response whether the email is registered or not.
-Local password-reset and verification codes are printed in the running app
-terminal when console email mode is active.
-
-Email delivery uses the Python standard library. `PROOFWORK_EMAIL_MODE` accepts
-`auto`, `console`, or `smtp` and defaults to `auto`. With no SMTP settings,
-`auto` prints codes in the terminal; when SMTP settings are supplied, it sends
-email. Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`,
-`SMTP_FROM_EMAIL`, and `SMTP_USE_TLS` in the shell or deployment environment.
-The [`.env.example`](.env.example) file documents the names only; it is not
-loaded by the app and contains no credentials. `.env` and `.env.*` files are
-ignored by Git except for that example file.
-
-For a local demo in PowerShell, the default `auto` mode needs no setup:
+In a second terminal, activate the environment and run:
 
 ```powershell
-python app.py
+flask --app app seed-demo
 ```
 
-For SMTP, set `PROOFWORK_EMAIL_MODE=smtp` and the SMTP variables before starting
-the app. No additional packages are required.
+Demo accounts are verified and ready to sign in. They all use `DemoPass123!`.
+
+- Photographer: `demo.photographer@provenethic.test`
+- Business: `demo.retailer@provenethic.test`
+- Additional accounts: `demo.second@provenethic.test`, `demo.fashion@provenethic.test`
+
+The command can be repeated; it does not replace existing accounts or projects.
+
+## MVP features
+
+- Photographer and business sign-up, email verification, login, logout, and password reset.
+- Photographer and fashion business profiles, profile photos, portfolio uploads, and public-to-business photographer profiles.
+- Internship, volunteer, and project opportunities with search and photography type, location, and deadline filters.
+- Applications, applicant comparison, selection, work submission, completion, and project history.
+- Separate mentor skill assessments and two-way project performance feedback.
+- Manual agreed payment and paid-status records; no online payment processing.
+- CSRF protection, password hashing, role checks, upload size limits, and a CSRF-protected admin assessment workflow.
+
+Create an admin account from the terminal with `flask --app app create-admin`. Email verification codes print in the server terminal when console email mode is active. Email is sent through SMTP when configured.
+
+## Configuration
+
+Set a private `PROVENETHIC_SECRET_KEY` before deploying. For local development the app uses a development fallback. `PROVENETHIC_EMAIL_MODE` accepts `auto`, `console`, or `smtp` and defaults to `auto`. In `auto` mode, codes print to the terminal unless SMTP settings are present. Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, and `SMTP_USE_TLS` to send email. See [`.env.example`](.env.example) for variable names; it is documentation only and is not loaded by the app.
+
+Run the automated checks with:
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+The Flask development server is intended for local demos. Use a production WSGI server and a secure secret key for deployment.

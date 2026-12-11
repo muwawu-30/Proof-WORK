@@ -1,7 +1,7 @@
-# GetProVen: Project Brief
+# ProVenEthic: Project Brief
 
 ## 1. Overview
-GetProVen is a skills-based professional platform that connects young
+ProVenEthic is a skills-based professional platform that connects young
 photographers with small and medium fashion retailers who need photography
 help. Young people gain real, verified experience for their portfolios.
 Businesses get affordable, trustworthy talent. This is a real working
@@ -25,7 +25,7 @@ product, not a prototype.
 1. Sign up and log in (photographer, business, admin roles)
 2. Photographer profile: bio, portfolio images, skill level, ratings
 3. Skill assessment: practical task + portfolio review + mentor interview
-4. Business can post a project (shoot type, location, deadline, budget)
+4. Business can post an internship, volunteer opportunity, or project (shoot type, location, deadline, budget)
 5. Photographers browse and apply to projects
 6. Business accepts an applicant and marks the project complete
 7. Two separate ratings after each project: skill rating and
