@@ -16,11 +16,16 @@ from functools import wraps
 from pathlib import Path
 
 import click
+from dotenv import load_dotenv
 from flask import Flask, abort, flash, redirect, render_template, request, send_from_directory, session, url_for
 from werkzeug.utils import secure_filename
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from database import get_db, init_db
+from demo_data import seed_demo_data
+
+
+load_dotenv(Path(__file__).with_name(".env"), override=False)
 
 
 PUBLIC_ROLES = {"photographer", "business"}
@@ -46,15 +51,22 @@ def valid_image_upload(upload) -> bool:
 def create_app(test_config: dict | None = None) -> Flask:
     """Create and configure the Flask application."""
     app = Flask(__name__)
-    # Continue accepting existing local configuration during the brand change.
+    environment = os.environ.get("PROVENETHIC_ENV", "development").strip().lower()
     legacy_secret_key = os.environ.get("PROOFWORK_SECRET_KEY")
     legacy_email_mode = os.environ.get("PROOFWORK_EMAIL_MODE", "auto")
+    secret_key = os.environ.get("PROVENETHIC_SECRET_KEY") or legacy_secret_key
+    if not secret_key and environment != "production":
+        secret_key = secrets.token_urlsafe(32)
     app.config.from_mapping(
         BRAND_NAME="ProVenEthic",
-        DATABASE=str(Path(app.instance_path) / "provenethic.sqlite3"),
-        SECRET_KEY=os.environ.get("PROVENETHIC_SECRET_KEY") or legacy_secret_key or "dev-only-change-me",
+        DATABASE=os.environ.get("PROVENETHIC_DATABASE") or str(Path(app.instance_path) / "provenethic.sqlite3"),
+        SECRET_KEY=secret_key,
+        DEBUG=False,
+        SESSION_COOKIE_SECURE=environment == "production",
+        PROVENETHIC_ENV=environment,
         MAX_CONTENT_LENGTH=32 * 1024 * 1024,
         PROVENETHIC_EMAIL_MODE=os.environ.get("PROVENETHIC_EMAIL_MODE", legacy_email_mode).strip().lower(),
+        PROVENETHIC_SKIP_EMAIL_VERIFICATION=os.environ.get("PROVENETHIC_SKIP_EMAIL_VERIFICATION", "false").strip().lower() in {"1", "true", "yes", "on"},
         SMTP_HOST=os.environ.get("SMTP_HOST", "").strip(),
         SMTP_PORT=int(os.environ.get("SMTP_PORT", "587")),
         SMTP_USERNAME=os.environ.get("SMTP_USERNAME", ""),
@@ -62,11 +74,14 @@ def create_app(test_config: dict | None = None) -> Flask:
         SMTP_FROM_EMAIL=os.environ.get("SMTP_FROM_EMAIL", "").strip(),
         SMTP_USE_TLS=os.environ.get("SMTP_USE_TLS", "true").lower() in {"1", "true", "yes", "on"},
     )
-    uses_default_database = not test_config or "DATABASE" not in test_config
+    uses_default_database = (not test_config or "DATABASE" not in test_config) and not os.environ.get("PROVENETHIC_DATABASE")
     if test_config:
         app.config.update(test_config)
+    if not app.config.get("SECRET_KEY"):
+        raise RuntimeError("Set PROVENETHIC_SECRET_KEY when PROVENETHIC_ENV=production.")
     # Preserve local accounts and project history when upgrading the old DB name.
     database_path = Path(app.config["DATABASE"])
+    database_path.parent.mkdir(parents=True, exist_ok=True)
     legacy_database_path = database_path.with_name("proofwork.sqlite3")
     if uses_default_database and not database_path.exists() and legacy_database_path.exists():
         shutil.copy2(legacy_database_path, database_path)
@@ -191,6 +206,7 @@ def create_app(test_config: dict | None = None) -> Flask:
             else:
                 code = None
                 signup_error = None
+                verified_at = datetime.now(timezone.utc).isoformat(timespec="seconds") if app.config["PROVENETHIC_SKIP_EMAIL_VERIFICATION"] else None
                 try:
                     with get_db(app.config["DATABASE"]) as db:
                         existing = db.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
@@ -201,7 +217,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                         else:
                             if existing:
                                 user_id = existing["id"]
-                                db.execute("UPDATE users SET password_hash=? WHERE id=?", (generate_password_hash(password), user_id))
+                                db.execute("UPDATE users SET password_hash=?, email_verified_at=? WHERE id=?", (generate_password_hash(password), verified_at, user_id))
                                 if role == "business":
                                     db.execute("UPDATE business_profiles SET business_name=? WHERE user_id=?", (business_name, user_id))
                             else:
@@ -209,17 +225,26 @@ def create_app(test_config: dict | None = None) -> Flask:
                                     "INSERT INTO users (email, password_hash, role, email_verified_at) VALUES (?, ?, ?, NULL)",
                                     (email, generate_password_hash(password), role),
                                 )
+                                if verified_at:
+                                    db.execute("UPDATE users SET email_verified_at=? WHERE id=?", (verified_at, cursor.lastrowid))
                                 user_id = cursor.lastrowid
                                 if role == "photographer":
                                     db.execute("INSERT INTO photographer_profiles (user_id) VALUES (?)", (user_id,))
                                 else:
                                     db.execute("INSERT INTO business_profiles (user_id, business_name) VALUES (?, ?)", (user_id, business_name))
-                            code = issue_email_code(db, user_id, email, "verify_email")
+                            if not app.config["PROVENETHIC_SKIP_EMAIL_VERIFICATION"]:
+                                code = issue_email_code(db, user_id, email, "verify_email")
                 except sqlite3.IntegrityError:
                     flash("An account with that email already exists.", "error")
                 else:
                     if signup_error:
                         flash(signup_error, "error")
+                    elif app.config["PROVENETHIC_SKIP_EMAIL_VERIFICATION"]:
+                        session.clear()
+                        session["user_id"] = user_id
+                        session["role"] = role
+                        flash("Demo access is enabled. Email verification was skipped.", "success")
+                        return redirect(url_for({"photographer": "photographer_dashboard", "business": "business_dashboard"}[role]))
                     else:
                         session["pending_verification_email"] = email
                         if code:
@@ -280,6 +305,15 @@ def create_app(test_config: dict | None = None) -> Flask:
             if user is None or not check_password_hash(user["password_hash"], password):
                 flash("Email or password is incorrect.", "error")
             elif not user["email_verified_at"]:
+                if app.config["PROVENETHIC_SKIP_EMAIL_VERIFICATION"]:
+                    verified_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+                    with get_db(app.config["DATABASE"]) as db:
+                        db.execute("UPDATE users SET email_verified_at=? WHERE id=?", (verified_at, user["id"]))
+                    session.clear()
+                    session["user_id"] = user["id"]
+                    session["role"] = user["role"]
+                    flash("Demo access is enabled. Email verification was skipped.", "success")
+                    return redirect(url_for({"photographer": "photographer_dashboard", "business": "business_dashboard", "admin": "admin_dashboard"}[user["role"]]))
                 session["pending_verification_email"] = email
                 flash("Verify your email address before logging in.", "error")
                 return redirect(url_for("verify_email"))
@@ -793,80 +827,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     @app.cli.command("seed-demo")
     def seed_demo() -> None:
         """Add a small, repeatable set of ProVenEthic demo accounts and work."""
-        demo_users = [
-            ("demo.photographer@provenethic.test", "photographer"),
-            ("demo.second@provenethic.test", "photographer"),
-            ("demo.retailer@provenethic.test", "business"),
-            ("demo.fashion@provenethic.test", "business"),
-        ]
-        with get_db(app.config["DATABASE"]) as db:
-            for email, role in demo_users:
-                db.execute(
-                    "INSERT OR IGNORE INTO users (email, password_hash, role, email_verified_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP)",
-                    (email, generate_password_hash("DemoPass123!"), role),
-                )
-            photographer_ids = []
-            for email, name, location, specialties in (
-                (demo_users[0][0], "Amina Nansubuga", "Kampala", "Product, fashion editorial"),
-                (demo_users[1][0], "Brian Okello", "Entebbe", "Lookbooks, studio lighting"),
-            ):
-                user_id = db.execute("SELECT id FROM users WHERE email=?", (email,)).fetchone()["id"]
-                db.execute(
-                    "INSERT OR IGNORE INTO photographer_profiles (user_id, full_name, location, bio, specialties, experience) VALUES (?, ?, ?, ?, ?, ?)",
-                    (user_id, name, location, f"Emerging fashion photographer based in {location} with a focus on collaborative client work.", specialties, "2 years"),
-                )
-                photographer_ids.append(db.execute("SELECT id FROM photographer_profiles WHERE user_id=?", (user_id,)).fetchone()["id"])
-            business_ids = []
-            for email, name, location, description in (
-                (demo_users[2][0], "Umoja Apparel", "Kampala", "Independent Kampala fashion label creating contemporary everyday wear."),
-                (demo_users[3][0], "Nile Thread Studio", "Entebbe", "Small fashion retailer featuring Ugandan designers and accessories."),
-            ):
-                user_id = db.execute("SELECT id FROM users WHERE email=?", (email,)).fetchone()["id"]
-                db.execute(
-                    "INSERT OR IGNORE INTO business_profiles (user_id, business_name, location, description) VALUES (?, ?, ?, ?)",
-                    (user_id, name, location, description),
-                )
-                business_ids.append(db.execute("SELECT id FROM business_profiles WHERE user_id=?", (user_id,)).fetchone()["id"])
-
-            for photographer_id, title, url, description in (
-                (photographer_ids[0], "Autumn fabric study", f"{app.static_url_path}/demo-fabric.svg", "Natural light and texture study for locally made garments."),
-                (photographer_ids[1], "Studio essentials", f"{app.static_url_path}/demo-studio.svg", "Clean product frames for a small accessories collection."),
-            ):
-                db.execute(
-                    "INSERT INTO portfolio_items (photographer_id, image_url, caption, title, description) SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM portfolio_items WHERE photographer_id=? AND title=?)",
-                    (photographer_id, url, description, title, description, photographer_id, title),
-                )
-
-            projects = [
-                (business_ids[0], "New collection product photography", "project", "Photograph 18 pieces for our new-season online catalogue. Please include clean front, detail, and styled frames.", "Product photography", "Kampala", 250000),
-                (business_ids[1], "Fashion shoot internship", "internship", "Assist our photographer on two weekend fashion shoots and learn styling, lighting, and image selection.", "Fashion editorial", "Entebbe", 0),
-                (business_ids[0], "Community fashion day", "volunteer", "Help document a community showcase for young local designers. The retailer will provide transport and lunch.", "Event photography", "Kampala", 0),
-            ]
-            project_ids = []
-            for business_id, title, kind, description, shoot_type, location, budget in projects:
-                db.execute(
-                    "INSERT INTO projects (business_id, title, opportunity_type, description, shoot_type, location, budget_amount) "
-                    "SELECT ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM projects WHERE business_id=? AND title=?)",
-                    (business_id, title, kind, description, shoot_type, location, budget, business_id, title),
-                )
-                project_ids.append(db.execute("SELECT id FROM projects WHERE business_id=? AND title=?", (business_id, title)).fetchone()["id"])
-
-            completed_title = "Umoja accessories catalogue"
-            db.execute(
-                "INSERT INTO projects (business_id, title, opportunity_type, description, shoot_type, location, budget_amount, status, created_at) "
-                "SELECT ?, ?, 'project', ?, 'Product photography', 'Kampala', 180000, 'completed', datetime('now', '-12 days') "
-                "WHERE NOT EXISTS (SELECT 1 FROM projects WHERE business_id=? AND title=?)",
-                (business_ids[0], completed_title, "Photographed a small accessories collection for the retailer's online catalogue.", business_ids[0], completed_title),
-            )
-            completed_id = db.execute("SELECT id FROM projects WHERE business_id=? AND title=?", (business_ids[0], completed_title)).fetchone()["id"]
-            db.execute("INSERT OR IGNORE INTO applications (project_id, photographer_id, message, status, agreed_amount, payment_status, paid_date) VALUES (?, ?, 'I can deliver clean product images with careful attention to material and color.', 'accepted', 180000, 'paid', date('now', '-2 days'))", (completed_id, photographer_ids[0]))
-            db.execute("INSERT OR IGNORE INTO project_submissions (project_id, photographer_id, submission_note) VALUES (?, ?, 'Delivered a retouched set of catalogue and detail photographs for the completed accessories collection.')", (completed_id, photographer_ids[0]))
-            submission_id = db.execute("SELECT id FROM project_submissions WHERE project_id=?", (completed_id,)).fetchone()["id"]
-            db.execute("INSERT INTO submission_items (submission_id, image_url, caption) SELECT ?, ?, 'Catalogue sample' WHERE NOT EXISTS (SELECT 1 FROM submission_items WHERE submission_id=?)", (submission_id, f"{app.static_url_path}/demo-fabric.svg", submission_id))
-            photographer_user = db.execute("SELECT user_id FROM photographer_profiles WHERE id=?", (photographer_ids[0],)).fetchone()["user_id"]
-            business_user = db.execute("SELECT user_id FROM business_profiles WHERE id=?", (business_ids[0],)).fetchone()["user_id"]
-            db.execute("INSERT OR IGNORE INTO project_reviews (project_id, reviewer_id, reviewee_id, performance_score, comment) VALUES (?, ?, ?, 5, 'Thoughtful, reliable work and clear communication throughout the shoot.')", (completed_id, business_user, photographer_user))
-            db.execute("INSERT OR IGNORE INTO project_reviews (project_id, reviewer_id, reviewee_id, performance_score, comment) VALUES (?, ?, ?, 5, 'Clear brief, welcoming team, and prompt feedback on the delivered photographs.')", (completed_id, photographer_user, business_user))
+        seed_demo_data(app)
         click.echo("Demo data is ready. Sign in with any demo account using password: DemoPass123!")
         click.echo("Photographer: demo.photographer@provenethic.test | Business: demo.retailer@provenethic.test")
 
@@ -898,4 +859,4 @@ app = create_app()
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run(debug=False)
