@@ -1,4 +1,4 @@
-"""SQLite connection and schema initialization for Proof Work."""
+"""SQLite connection and schema initialization for ProVenEthic."""
 
 from __future__ import annotations
 
@@ -48,6 +48,7 @@ def init_db(database_path: str | Path) -> None:
                 "description": "TEXT NOT NULL DEFAULT ''",
             },
             "projects": {
+                "opportunity_type": "TEXT NOT NULL DEFAULT 'project' CHECK (opportunity_type IN ('internship', 'volunteer', 'project'))",
                 "deliverables": "TEXT NOT NULL DEFAULT ''",
                 "instructions": "TEXT NOT NULL DEFAULT ''",
             },

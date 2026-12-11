@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 560" role="img" aria-labelledby="title">
+  <title id="title">Minimal studio fashion product frame</title>
+  <defs><linearGradient id="wall" x2="0" y2="1"><stop stop-color="#e9e4dc"/><stop offset="1" stop-color="#c8c5bd"/></linearGradient><linearGradient id="coat" x2="1" y2="1"><stop stop-color="#e4a273"/><stop offset="1" stop-color="#aa624e"/></linearGradient></defs>
+  <rect width="800" height="560" fill="url(#wall)"/><rect y="410" width="800" height="150" fill="#b9b4a9"/><rect x="88" y="68" width="245" height="342" rx="8" fill="#f8f4e9" opacity=".8"/><path d="m389 166 71-69 73 68 67 41-43 76-34-18v184H397V264l-35 18-42-77 69-39Z" fill="url(#coat)"/><path d="m460 98 33 67-32 39-34-40 33-66Z" fill="#744a40"/><path d="M478 207v160" stroke="#f0ca9f" stroke-width="5"/><ellipse cx="495" cy="474" rx="177" ry="25" fill="#76685c" opacity=".18"/>
+</svg>

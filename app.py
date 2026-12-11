@@ -1,4 +1,4 @@
-"""Application entry point and authentication routes for Proof Work."""
+"""Application entry point and authentication routes for ProVenEthic."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import math
 import os
 import secrets
 import sqlite3
+import shutil
 import ssl
 import smtplib
 from datetime import datetime, timedelta, timezone
@@ -25,15 +26,35 @@ from database import get_db, init_db
 PUBLIC_ROLES = {"photographer", "business"}
 
 
+def valid_image_upload(upload) -> bool:
+    """Check both the filename extension and image signature before saving."""
+    safe_name = secure_filename(upload.filename or "")
+    extension = safe_name.rsplit(".", 1)[-1].lower() if "." in safe_name else ""
+    expected_types = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp", "gif": "image/gif"}
+    if extension not in expected_types or upload.mimetype != expected_types[extension]:
+        return False
+    header = upload.stream.read(12)
+    upload.stream.seek(0)
+    return (
+        (extension in {"jpg", "jpeg"} and header.startswith(b"\xff\xd8\xff"))
+        or (extension == "png" and header.startswith(b"\x89PNG\r\n\x1a\n"))
+        or (extension == "gif" and header[:6] in {b"GIF87a", b"GIF89a"})
+        or (extension == "webp" and header[:4] == b"RIFF" and header[8:12] == b"WEBP")
+    )
+
+
 def create_app(test_config: dict | None = None) -> Flask:
     """Create and configure the Flask application."""
     app = Flask(__name__)
+    # Continue accepting existing local configuration during the brand change.
+    legacy_secret_key = os.environ.get("PROOFWORK_SECRET_KEY")
+    legacy_email_mode = os.environ.get("PROOFWORK_EMAIL_MODE", "auto")
     app.config.from_mapping(
-        BRAND_NAME="GetProVen",
-        DATABASE=str(Path(app.instance_path) / "proofwork.sqlite3"),
-        SECRET_KEY=os.environ.get("PROOFWORK_SECRET_KEY") or "dev-only-change-me",
+        BRAND_NAME="ProVenEthic",
+        DATABASE=str(Path(app.instance_path) / "provenethic.sqlite3"),
+        SECRET_KEY=os.environ.get("PROVENETHIC_SECRET_KEY") or legacy_secret_key or "dev-only-change-me",
         MAX_CONTENT_LENGTH=32 * 1024 * 1024,
-        PROOFWORK_EMAIL_MODE=os.environ.get("PROOFWORK_EMAIL_MODE", "auto").strip().lower(),
+        PROVENETHIC_EMAIL_MODE=os.environ.get("PROVENETHIC_EMAIL_MODE", legacy_email_mode).strip().lower(),
         SMTP_HOST=os.environ.get("SMTP_HOST", "").strip(),
         SMTP_PORT=int(os.environ.get("SMTP_PORT", "587")),
         SMTP_USERNAME=os.environ.get("SMTP_USERNAME", ""),
@@ -41,8 +62,14 @@ def create_app(test_config: dict | None = None) -> Flask:
         SMTP_FROM_EMAIL=os.environ.get("SMTP_FROM_EMAIL", "").strip(),
         SMTP_USE_TLS=os.environ.get("SMTP_USE_TLS", "true").lower() in {"1", "true", "yes", "on"},
     )
+    uses_default_database = not test_config or "DATABASE" not in test_config
     if test_config:
         app.config.update(test_config)
+    # Preserve local accounts and project history when upgrading the old DB name.
+    database_path = Path(app.config["DATABASE"])
+    legacy_database_path = database_path.with_name("proofwork.sqlite3")
+    if uses_default_database and not database_path.exists() and legacy_database_path.exists():
+        shutil.copy2(legacy_database_path, database_path)
     Path(app.instance_path).mkdir(parents=True, exist_ok=True)
     Path(app.instance_path, "uploads").mkdir(parents=True, exist_ok=True)
     init_db(app.config["DATABASE"])
@@ -81,9 +108,9 @@ def create_app(test_config: dict | None = None) -> Flask:
         return code
 
     def deliver_email_code(email: str, purpose: str, code: str) -> None:
-        mode = app.config["PROOFWORK_EMAIL_MODE"]
+        mode = app.config["PROVENETHIC_EMAIL_MODE"]
         if mode not in {"auto", "console", "smtp"}:
-            raise RuntimeError("PROOFWORK_EMAIL_MODE must be auto, console, or smtp")
+            raise RuntimeError("PROVENETHIC_EMAIL_MODE must be auto, console, or smtp")
         host = app.config["SMTP_HOST"]
         from_email = app.config["SMTP_FROM_EMAIL"]
         smtp_configured = any((host, from_email, app.config["SMTP_USERNAME"], app.config["SMTP_PASSWORD"]))
@@ -141,6 +168,10 @@ def create_app(test_config: dict | None = None) -> Flask:
     @app.get("/")
     def home() -> str:
         return render_template("index.html")
+
+    @app.get("/about")
+    def about() -> str:
+        return render_template("about.html")
 
     @app.route("/signup", methods=["GET", "POST"])
     def signup() -> str:
@@ -390,7 +421,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                         if upload and upload.filename:
                             safe_name = secure_filename(upload.filename)
                             extension = safe_name.rsplit(".", 1)[-1].lower() if "." in safe_name else ""
-                            if extension not in {"jpg", "jpeg", "png", "webp", "gif"} or not upload.mimetype.startswith("image/"):
+                            if not valid_image_upload(upload):
                                 flash("Choose a JPG, PNG, WEBP, or GIF profile image.", "error")
                                 return render_template("profile.html", role=role, profile=row)
                             stored_name = f"{secrets.token_hex(16)}.{extension}"
@@ -425,7 +456,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                 else:
                     safe_name = secure_filename(upload.filename)
                     extension = safe_name.rsplit(".", 1)[-1].lower() if "." in safe_name else ""
-                    if extension not in allowed or not upload.mimetype.startswith("image/"):
+                    if not valid_image_upload(upload):
                         flash("Choose a JPG, PNG, WEBP, or GIF image.", "error")
                     else:
                         stored_name = f"{secrets.token_hex(16)}.{extension}"
@@ -474,7 +505,18 @@ def create_app(test_config: dict | None = None) -> Flask:
             assessments = db.execute("SELECT * FROM assessments WHERE photographer_id=? ORDER BY assessed_at DESC", (photographer_id,)).fetchall()
             performance = db.execute("SELECT AVG(performance_score) AS score FROM project_reviews WHERE reviewee_id=? AND reviewer_id IN (SELECT user_id FROM business_profiles)", (person["account_id"],)).fetchone()["score"]
             reviews = db.execute("SELECT r.*, p.title FROM project_reviews r JOIN projects p ON p.id=r.project_id WHERE r.reviewee_id=? AND r.reviewer_id IN (SELECT user_id FROM business_profiles) ORDER BY r.created_at DESC", (person["account_id"],)).fetchall()
-        return render_template("photographer_detail.html", person=person, items=items, assessments=assessments, reviews=reviews, performance=performance)
+            work_history = db.execute(
+                "SELECT p.title, p.opportunity_type, p.location, p.created_at, s.submission_note, "
+                "b.business_name, r.performance_score, r.comment FROM projects p "
+                "JOIN applications a ON a.project_id=p.id AND a.status='accepted' "
+                "JOIN photographer_profiles ph ON ph.id=a.photographer_id "
+                "JOIN business_profiles b ON b.id=p.business_id "
+                "JOIN project_submissions s ON s.project_id=p.id "
+                "LEFT JOIN project_reviews r ON r.project_id=p.id AND r.reviewee_id=? "
+                "AND r.reviewer_id=b.user_id WHERE ph.id=? AND p.status='completed' ORDER BY p.created_at DESC",
+                (person["account_id"], photographer_id),
+            ).fetchall()
+        return render_template("photographer_detail.html", person=person, items=items, assessments=assessments, reviews=reviews, performance=performance, work_history=work_history)
 
     @app.route("/assessments", methods=["GET", "POST"])
     @role_required("admin")
@@ -507,7 +549,10 @@ def create_app(test_config: dict | None = None) -> Flask:
         q = request.args.get("q", "").strip()
         location = request.args.get("location", "").strip()
         shoot_type = request.args.get("shoot_type", "").strip()
+        opportunity_type = request.args.get("opportunity_type", "").strip()
         deadline_before = request.args.get("deadline_before", "").strip()
+        if opportunity_type not in {"", "internship", "volunteer", "project"}:
+            opportunity_type = ""
         with get_db(app.config["DATABASE"]) as db:
             projects = db.execute(
                 "SELECT p.*, b.business_name, b.description AS business_description, "
@@ -515,11 +560,12 @@ def create_app(test_config: dict | None = None) -> Flask:
                 "FROM projects p JOIN business_profiles b ON b.id=p.business_id WHERE p.status='open' "
                 "AND (?='' OR p.title LIKE ? OR p.description LIKE ? OR p.shoot_type LIKE ?) "
                 "AND (?='' OR p.location LIKE ?) AND (?='' OR p.shoot_type=?) "
+                "AND (?='' OR p.opportunity_type=?) "
                 "AND (?='' OR p.deadline<=?) ORDER BY p.created_at DESC",
-                (q, f"%{q}%", f"%{q}%", f"%{q}%", location, f"%{location}%", shoot_type, shoot_type, deadline_before, deadline_before),
+                (q, f"%{q}%", f"%{q}%", f"%{q}%", location, f"%{location}%", shoot_type, shoot_type, opportunity_type, opportunity_type, deadline_before, deadline_before),
             ).fetchall()
             shoot_types = [row["shoot_type"] for row in db.execute("SELECT DISTINCT shoot_type FROM projects WHERE status='open' ORDER BY shoot_type")]
-        return render_template("projects.html", projects=projects, query=q, location=location, shoot_type=shoot_type, shoot_types=shoot_types, deadline_before=deadline_before)
+        return render_template("projects.html", projects=projects, query=q, location=location, shoot_type=shoot_type, shoot_types=shoot_types, opportunity_type=opportunity_type, deadline_before=deadline_before)
 
     @app.route("/projects/new", methods=["GET", "POST"])
     @role_required("business")
@@ -528,6 +574,7 @@ def create_app(test_config: dict | None = None) -> Flask:
             profile_row = db.execute("SELECT id, location FROM business_profiles WHERE user_id=?", (session["user_id"],)).fetchone()
             if request.method == "POST":
                 title = request.form.get("title", "").strip()
+                opportunity_type = request.form.get("opportunity_type", "project").strip()
                 shoot_type = request.form.get("shoot_type", "").strip()
                 description = request.form.get("description", "").strip()
                 deadline = request.form.get("deadline", "").strip()
@@ -539,10 +586,12 @@ def create_app(test_config: dict | None = None) -> Flask:
                 except ValueError:
                     flash("Enter a valid non-negative budget.", "error")
                 else:
-                    if not title or not shoot_type or not description:
+                    if opportunity_type not in {"internship", "volunteer", "project"}:
+                        flash("Choose an internship, volunteer opportunity, or project.", "error")
+                    elif not title or not shoot_type or not description:
                         flash("Add a title, photography type, and project description.", "error")
                     else:
-                        db.execute("INSERT INTO projects (business_id, title, description, deliverables, instructions, shoot_type, location, deadline, budget_amount) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", (profile_row["id"], title, description, request.form.get("deliverables", "").strip(), request.form.get("instructions", "").strip(), shoot_type, request.form.get("location", "").strip() or profile_row["location"], deadline or None, budget))
+                        db.execute("INSERT INTO projects (business_id, title, opportunity_type, description, deliverables, instructions, shoot_type, location, deadline, budget_amount) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (profile_row["id"], title, opportunity_type, description, request.form.get("deliverables", "").strip(), request.form.get("instructions", "").strip(), shoot_type, request.form.get("location", "").strip() or profile_row["location"], deadline or None, budget))
                         flash("Project posted. Photographers can now apply.", "success")
                         return redirect(url_for("business_dashboard"))
         return render_template("project_form.html", project=None)
@@ -596,9 +645,59 @@ def create_app(test_config: dict | None = None) -> Flask:
             application = db.execute("SELECT a.*, p.business_id, p.id AS project_id, p.status AS project_status FROM applications a JOIN projects p ON p.id=a.project_id JOIN business_profiles b ON b.id=p.business_id WHERE a.id=? AND b.user_id=?", (application_id, session["user_id"])).fetchone()
             if not application or application["project_status"] != "open" or application["status"] != "pending":
                 abort(404)
-            db.execute("UPDATE applications SET status=CASE WHEN id=? THEN 'accepted' ELSE 'rejected' END WHERE project_id=? AND status='pending'", (application_id, application["project_id"]))
+            amount_text = request.form.get("agreed_amount", "").strip()
+            try:
+                agreed_amount = float(amount_text) if amount_text else None
+                if agreed_amount is not None and (not math.isfinite(agreed_amount) or agreed_amount < 0):
+                    raise ValueError
+            except ValueError:
+                flash("Enter a valid non-negative agreed payment.", "error")
+                return redirect(url_for("project_detail", project_id=application["project_id"]))
+            db.execute("UPDATE applications SET status=CASE WHEN id=? THEN 'accepted' ELSE 'rejected' END, agreed_amount=CASE WHEN id=? THEN ? ELSE agreed_amount END WHERE project_id=? AND status='pending'", (application_id, application_id, agreed_amount, application["project_id"]))
             db.execute("UPDATE projects SET status='in_progress' WHERE id=?", (application["project_id"],))
         flash("Photographer selected. Other pending applications were closed.", "success")
+        return redirect(url_for("project_detail", project_id=application["project_id"]))
+
+    @app.post("/applications/<int:application_id>/decline")
+    @role_required("business")
+    def decline_applicant(application_id: int):
+        with get_db(app.config["DATABASE"]) as db:
+            application = db.execute(
+                "SELECT a.project_id FROM applications a JOIN projects p ON p.id=a.project_id "
+                "JOIN business_profiles b ON b.id=p.business_id "
+                "WHERE a.id=? AND b.user_id=? AND a.status='pending' AND p.status='open'",
+                (application_id, session["user_id"]),
+            ).fetchone()
+            if not application:
+                abort(404)
+            db.execute("UPDATE applications SET status='rejected' WHERE id=?", (application_id,))
+        flash("Application declined.", "success")
+        return redirect(url_for("project_detail", project_id=application["project_id"]))
+
+    @app.post("/applications/<int:application_id>/payment")
+    @role_required("business")
+    def record_payment(application_id: int):
+        with get_db(app.config["DATABASE"]) as db:
+            application = db.execute(
+                "SELECT a.id, a.project_id, a.agreed_amount, p.status FROM applications a "
+                "JOIN projects p ON p.id=a.project_id JOIN business_profiles b ON b.id=p.business_id "
+                "WHERE a.id=? AND b.user_id=? AND a.status='accepted'",
+                (application_id, session["user_id"]),
+            ).fetchone()
+            if not application or application["status"] != "completed":
+                abort(403)
+            amount_text = request.form.get("agreed_amount", "").strip()
+            try:
+                amount = float(amount_text) if amount_text else application["agreed_amount"]
+                if amount is not None and (not math.isfinite(amount) or amount < 0):
+                    raise ValueError
+            except ValueError:
+                flash("Enter a valid non-negative payment amount.", "error")
+                return redirect(url_for("project_detail", project_id=application["project_id"]))
+            if request.form.get("payment_status") != "paid":
+                abort(400)
+            db.execute("UPDATE applications SET agreed_amount=?, payment_status='paid', paid_date=date('now') WHERE id=?", (amount, application_id))
+        flash("Manual payment record saved.", "success")
         return redirect(url_for("project_detail", project_id=application["project_id"]))
 
     @app.route("/projects/<int:project_id>/submit", methods=["GET", "POST"])
@@ -613,7 +712,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                 note = request.form.get("submission_note", "").strip()
                 uploads = [item for item in request.files.getlist("images") if item and item.filename]
                 allowed = {"jpg", "jpeg", "png", "webp", "gif"}
-                invalid = [item for item in uploads if "." not in secure_filename(item.filename) or secure_filename(item.filename).rsplit(".", 1)[-1].lower() not in allowed or not item.mimetype.startswith("image/")]
+                invalid = [item for item in uploads if not valid_image_upload(item)]
                 if not note or not uploads:
                     flash("Add a delivery note and at least one image of the completed work.", "error")
                 elif invalid:
@@ -690,6 +789,86 @@ def create_app(test_config: dict | None = None) -> Flask:
             for review in reviews:
                 reviews_by_project.setdefault(review["project_id"], []).append(review)
         return render_template("history.html", projects=completed, performance=perf, reviews_by_project=reviews_by_project)
+
+    @app.cli.command("seed-demo")
+    def seed_demo() -> None:
+        """Add a small, repeatable set of ProVenEthic demo accounts and work."""
+        demo_users = [
+            ("demo.photographer@provenethic.test", "photographer"),
+            ("demo.second@provenethic.test", "photographer"),
+            ("demo.retailer@provenethic.test", "business"),
+            ("demo.fashion@provenethic.test", "business"),
+        ]
+        with get_db(app.config["DATABASE"]) as db:
+            for email, role in demo_users:
+                db.execute(
+                    "INSERT OR IGNORE INTO users (email, password_hash, role, email_verified_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP)",
+                    (email, generate_password_hash("DemoPass123!"), role),
+                )
+            photographer_ids = []
+            for email, name, location, specialties in (
+                (demo_users[0][0], "Amina Nansubuga", "Kampala", "Product, fashion editorial"),
+                (demo_users[1][0], "Brian Okello", "Entebbe", "Lookbooks, studio lighting"),
+            ):
+                user_id = db.execute("SELECT id FROM users WHERE email=?", (email,)).fetchone()["id"]
+                db.execute(
+                    "INSERT OR IGNORE INTO photographer_profiles (user_id, full_name, location, bio, specialties, experience) VALUES (?, ?, ?, ?, ?, ?)",
+                    (user_id, name, location, f"Emerging fashion photographer based in {location} with a focus on collaborative client work.", specialties, "2 years"),
+                )
+                photographer_ids.append(db.execute("SELECT id FROM photographer_profiles WHERE user_id=?", (user_id,)).fetchone()["id"])
+            business_ids = []
+            for email, name, location, description in (
+                (demo_users[2][0], "Umoja Apparel", "Kampala", "Independent Kampala fashion label creating contemporary everyday wear."),
+                (demo_users[3][0], "Nile Thread Studio", "Entebbe", "Small fashion retailer featuring Ugandan designers and accessories."),
+            ):
+                user_id = db.execute("SELECT id FROM users WHERE email=?", (email,)).fetchone()["id"]
+                db.execute(
+                    "INSERT OR IGNORE INTO business_profiles (user_id, business_name, location, description) VALUES (?, ?, ?, ?)",
+                    (user_id, name, location, description),
+                )
+                business_ids.append(db.execute("SELECT id FROM business_profiles WHERE user_id=?", (user_id,)).fetchone()["id"])
+
+            for photographer_id, title, url, description in (
+                (photographer_ids[0], "Autumn fabric study", f"{app.static_url_path}/demo-fabric.svg", "Natural light and texture study for locally made garments."),
+                (photographer_ids[1], "Studio essentials", f"{app.static_url_path}/demo-studio.svg", "Clean product frames for a small accessories collection."),
+            ):
+                db.execute(
+                    "INSERT INTO portfolio_items (photographer_id, image_url, caption, title, description) SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM portfolio_items WHERE photographer_id=? AND title=?)",
+                    (photographer_id, url, description, title, description, photographer_id, title),
+                )
+
+            projects = [
+                (business_ids[0], "New collection product photography", "project", "Photograph 18 pieces for our new-season online catalogue. Please include clean front, detail, and styled frames.", "Product photography", "Kampala", 250000),
+                (business_ids[1], "Fashion shoot internship", "internship", "Assist our photographer on two weekend fashion shoots and learn styling, lighting, and image selection.", "Fashion editorial", "Entebbe", 0),
+                (business_ids[0], "Community fashion day", "volunteer", "Help document a community showcase for young local designers. The retailer will provide transport and lunch.", "Event photography", "Kampala", 0),
+            ]
+            project_ids = []
+            for business_id, title, kind, description, shoot_type, location, budget in projects:
+                db.execute(
+                    "INSERT INTO projects (business_id, title, opportunity_type, description, shoot_type, location, budget_amount) "
+                    "SELECT ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM projects WHERE business_id=? AND title=?)",
+                    (business_id, title, kind, description, shoot_type, location, budget, business_id, title),
+                )
+                project_ids.append(db.execute("SELECT id FROM projects WHERE business_id=? AND title=?", (business_id, title)).fetchone()["id"])
+
+            completed_title = "Umoja accessories catalogue"
+            db.execute(
+                "INSERT INTO projects (business_id, title, opportunity_type, description, shoot_type, location, budget_amount, status, created_at) "
+                "SELECT ?, ?, 'project', ?, 'Product photography', 'Kampala', 180000, 'completed', datetime('now', '-12 days') "
+                "WHERE NOT EXISTS (SELECT 1 FROM projects WHERE business_id=? AND title=?)",
+                (business_ids[0], completed_title, "Photographed a small accessories collection for the retailer's online catalogue.", business_ids[0], completed_title),
+            )
+            completed_id = db.execute("SELECT id FROM projects WHERE business_id=? AND title=?", (business_ids[0], completed_title)).fetchone()["id"]
+            db.execute("INSERT OR IGNORE INTO applications (project_id, photographer_id, message, status, agreed_amount, payment_status, paid_date) VALUES (?, ?, 'I can deliver clean product images with careful attention to material and color.', 'accepted', 180000, 'paid', date('now', '-2 days'))", (completed_id, photographer_ids[0]))
+            db.execute("INSERT OR IGNORE INTO project_submissions (project_id, photographer_id, submission_note) VALUES (?, ?, 'Delivered a retouched set of catalogue and detail photographs for the completed accessories collection.')", (completed_id, photographer_ids[0]))
+            submission_id = db.execute("SELECT id FROM project_submissions WHERE project_id=?", (completed_id,)).fetchone()["id"]
+            db.execute("INSERT INTO submission_items (submission_id, image_url, caption) SELECT ?, ?, 'Catalogue sample' WHERE NOT EXISTS (SELECT 1 FROM submission_items WHERE submission_id=?)", (submission_id, f"{app.static_url_path}/demo-fabric.svg", submission_id))
+            photographer_user = db.execute("SELECT user_id FROM photographer_profiles WHERE id=?", (photographer_ids[0],)).fetchone()["user_id"]
+            business_user = db.execute("SELECT user_id FROM business_profiles WHERE id=?", (business_ids[0],)).fetchone()["user_id"]
+            db.execute("INSERT OR IGNORE INTO project_reviews (project_id, reviewer_id, reviewee_id, performance_score, comment) VALUES (?, ?, ?, 5, 'Thoughtful, reliable work and clear communication throughout the shoot.')", (completed_id, business_user, photographer_user))
+            db.execute("INSERT OR IGNORE INTO project_reviews (project_id, reviewer_id, reviewee_id, performance_score, comment) VALUES (?, ?, ?, 5, 'Clear brief, welcoming team, and prompt feedback on the delivered photographs.')", (completed_id, photographer_user, business_user))
+        click.echo("Demo data is ready. Sign in with any demo account using password: DemoPass123!")
+        click.echo("Photographer: demo.photographer@provenethic.test | Business: demo.retailer@provenethic.test")
 
     @app.cli.command("create-admin")
     @click.option("--email", prompt=True, help="Email address for the admin account")

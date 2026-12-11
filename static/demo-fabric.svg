@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 560" role="img" aria-labelledby="title">
+  <title id="title">Warm-toned fashion fabric study</title>
+  <defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#f4d4b2"/><stop offset="1" stop-color="#b86b50"/></linearGradient><linearGradient id="cloth" x2="1" y2="1"><stop stop-color="#f8e5c9"/><stop offset="1" stop-color="#d98c66"/></linearGradient></defs>
+  <rect width="800" height="560" fill="url(#bg)"/><circle cx="655" cy="105" r="90" fill="#ffe4a9" opacity=".8"/><path d="M210 80 518 45l185 455-381 35L210 80Z" fill="url(#cloth)"/><path d="m233 139 333-55M263 207l334-51M293 278l336-51M322 350l338-53M350 421l339-55" stroke="#986044" stroke-opacity=".43" stroke-width="9"/><path d="M130 560 322 251l79 309Z" fill="#4c5b50" opacity=".9"/><path d="m93 560 95-220 65 220Z" fill="#e2ad55" opacity=".9"/>
+</svg>

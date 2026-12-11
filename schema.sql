@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS projects (
     id INTEGER PRIMARY KEY,
     business_id INTEGER NOT NULL REFERENCES business_profiles(id) ON DELETE RESTRICT,
     title TEXT NOT NULL,
+    opportunity_type TEXT NOT NULL DEFAULT 'project' CHECK (opportunity_type IN ('internship', 'volunteer', 'project')),
     description TEXT NOT NULL DEFAULT '',
     deliverables TEXT NOT NULL DEFAULT '',
     instructions TEXT NOT NULL DEFAULT '',
