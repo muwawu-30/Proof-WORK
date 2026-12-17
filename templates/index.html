@@ -1,18 +1,60 @@
 {% extends "base.html" %}
-{% block title %}{{ brand_name }} | Photography experience starts here{% endblock %}
+{% block title %}{{ brand_name }} | Real photography work starts here{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{ url_for('static', filename='landing.css') }}">{% endblock %}
 {% block content %}
-<section class="hero">
-  <div><p class="eyebrow">Demonstrated ability. Real opportunity.</p><h1>Real photography experience starts here.</h1>
-    <p class="lead">{{ brand_name }} connects emerging photographers with fashion retailers through assessed skills, visible portfolios, and real projects.</p>
-    <div class="actions"><a class="button primary" href="{{ url_for('signup') }}">Join {{ brand_name }}</a><a class="button secondary" href="{{ url_for('login') }}">Log in</a></div>
-    <p class="muted">For photographers building a track record and fashion businesses finding creative partners.</p>
-  </div>
-  <div class="hero-art"><div class="art-note"><strong>Skill, assessed</strong><span>Portfolio · practical task · mentor review</span></div><div class="art-note note-two"><strong>Opportunity, connected</strong><span>Project brief to client feedback</span></div></div>
-</section>
-<section class="three-cards">
-  <article class="card"><span class="step">01 · Show</span><h2>Make your work visible</h2><p>Create a professional profile and build a portfolio that shows what you can do.</p></article>
-  <article class="card"><span class="step">02 · Prove</span><h2>Build skills credibility</h2><p>Skill level is informed by portfolio review, a practical task, and mentor assessment.</p></article>
-  <article class="card"><span class="step">03 · Grow</span><h2>Earn a project record</h2><p>Complete projects and receive feedback that builds a separate performance history.</p></article>
-</section>
-<section class="callout"><div><p class="eyebrow">Ready to get started?</p><h2>Your next opportunity starts with your work.</h2></div><a class="button primary" href="{{ url_for('signup') }}">Create an account</a></section>
+<div class="landing">
+  <section class="landing-hero" id="top">
+    <div class="hero-copy">
+      <span class="hero-label"><span>For emerging photographers</span> Build your experience in Kampala</span>
+      <h1>Turn your eye for a shot into <em>real work.</em></h1>
+      <p class="hero-intro">Firstbrief connects emerging photographers with fashion retailers who need photography. Build a portfolio, take on real projects, and earn a track record clients can trust.</p>
+      <div class="hero-actions">
+        <a class="landing-button primary" href="{{ url_for('signup') }}">Get started <span aria-hidden="true">↗</span></a>
+        <a class="landing-button secondary" href="{{ url_for('post_project') }}">I have a project to post</a>
+      </div>
+      <p class="hero-note">Free to join. Project terms are agreed directly between you and the business.</p>
+    </div>
+    <div class="hero-visual" aria-label="A photography project card showing a fashion shoot opportunity">
+      <div class="visual-frame"><div class="frame-sun"></div><div class="frame-shape"></div><div class="frame-caption">A new perspective<br><span>fashion · Kampala</span></div></div>
+      <div class="visual-project"><div class="project-topline"><span>Photography project</span><span class="project-dot"></span></div><h2>Product photos for a new collection</h2><p>Local fashion retailer <span aria-hidden="true">·</span> Kampala</p><div class="project-details"><div><small>Type</small><strong>Product shoot</strong></div><div><small>Opportunity</small><strong>Real client work</strong></div></div></div>
+      <div class="visual-proof"><span class="proof-check" aria-hidden="true">✓</span><span><strong>Work that counts</strong><small>Build a verified project record</small></span></div>
+    </div>
+  </section>
+
+  <section class="landing-strip" aria-label="What Firstbrief offers"><span>Photography focused</span><i></i><span>Real business briefs</span><i></i><span>Experience you can show</span><i></i><span>Made for Kampala</span></section>
+
+  <section class="landing-how" id="how">
+    <div class="section-heading"><div><p class="landing-kicker">A clear first step</p><h2>From your portfolio<br>to your next opportunity.</h2></div><p>You bring your eye and your ambition. We help connect your work to businesses looking for photography support.</p></div>
+    <div class="landing-steps">
+      <article><span class="step-number">01</span><h3>Show your work</h3><p>Create a photographer profile and add portfolio images that show what you can do.</p></article>
+      <article><span class="step-number">02</span><h3>Build your credibility</h3><p>Share your experience and take part in an assessment of your photography skills.</p></article>
+      <article><span class="step-number">03</span><h3>Find real projects</h3><p>Browse opportunities from fashion retailers and apply with your portfolio.</p></article>
+      <article><span class="step-number">04</span><h3>Grow your record</h3><p>Complete work, receive feedback, and add real project experience to your history.</p></article>
+    </div>
+  </section>
+
+  <section class="landing-sides" id="business">
+    <article class="side-photographer"><p class="landing-kicker">For photographers</p><h2>Your next photo could open a door.</h2><p>Find opportunities to practice your craft with real businesses. Your profile and project history help you show the work behind your skills.</p><a href="{{ url_for('signup') }}">Create your photographer profile <span aria-hidden="true">↗</span></a></article>
+    <article class="side-business"><p class="landing-kicker">For fashion businesses</p><h2>Good photography helps people see your brand.</h2><p>Post a photography opportunity, review portfolios, and connect with emerging photographers ready to build experience.</p><a href="{{ url_for('post_project') }}">Post a photography project <span aria-hidden="true">↗</span></a></article>
+  </section>
+
+  <section class="landing-projects" id="projects">
+    <div class="section-heading"><div><p class="landing-kicker">Photography opportunities</p><h2>Projects to get you started.</h2></div><a class="view-all" href="{{ url_for('browse_projects') }}">Browse all projects <span aria-hidden="true">→</span></a></div>
+    {% if featured_projects %}
+      <div class="landing-project-grid">
+        {% for project in featured_projects %}
+          <a class="landing-project-card" href="{{ url_for('project_detail', project_id=project.id) }}">
+            <span class="project-tag">{{ project.shoot_type }}</span><span class="project-kind">{{ project.opportunity_type|title }}</span>
+            <h3>{{ project.title }}</h3><p>{{ project.business_name }} <span aria-hidden="true">·</span> {{ project.location }}</p>
+            <div class="project-card-bottom"><span>{% if project.budget_amount is not none %}UGX {{ '%.0f'|format(project.budget_amount) }}{% else %}Terms agreed directly{% endif %}</span><span>{{ project.application_count }} applicants</span></div>
+          </a>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="landing-empty"><p>New opportunities are on the way.</p><a href="{{ url_for('browse_projects') }}">Visit the project board <span aria-hidden="true">→</span></a></div>
+    {% endif %}
+  </section>
+
+  <section class="landing-final"><div><p class="landing-kicker">Make your next move</p><h2>Put your photography<br>in front of the right people.</h2></div><a class="landing-button primary" href="{{ url_for('signup') }}">Join Firstbrief <span aria-hidden="true">↗</span></a></section>
+</div>
 {% endblock %}

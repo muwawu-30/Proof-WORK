@@ -1,4 +1,4 @@
-"""Application entry point and authentication routes for ProVenEthic."""
+"""Application entry point and authentication routes for Firstbrief."""
 
 from __future__ import annotations
 
@@ -58,7 +58,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     if not secret_key and environment != "production":
         secret_key = secrets.token_urlsafe(32)
     app.config.from_mapping(
-        BRAND_NAME="ProVenEthic",
+        BRAND_NAME="Firstbrief",
         DATABASE=os.environ.get("PROVENETHIC_DATABASE") or str(Path(app.instance_path) / "provenethic.sqlite3"),
         SECRET_KEY=secret_key,
         DEBUG=False,
@@ -182,7 +182,15 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     @app.get("/")
     def home() -> str:
-        return render_template("index.html")
+        db = get_db()
+        projects = db.execute(
+            "SELECT p.id, p.title, p.opportunity_type, p.shoot_type, p.location, p.deadline, "
+            "p.budget_amount, b.business_name, "
+            "(SELECT COUNT(*) FROM applications a WHERE a.project_id=p.id) AS application_count "
+            "FROM projects p JOIN business_profiles b ON b.id=p.business_id "
+            "WHERE p.status='open' ORDER BY p.created_at DESC LIMIT 3"
+        ).fetchall()
+        return render_template("index.html", featured_projects=projects)
 
     @app.get("/about")
     def about() -> str:
@@ -826,7 +834,7 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     @app.cli.command("seed-demo")
     def seed_demo() -> None:
-        """Add a small, repeatable set of ProVenEthic demo accounts and work."""
+        """Add a small, repeatable set of Firstbrief demo accounts and work."""
         seed_demo_data(app)
         click.echo("Demo data is ready. Sign in with any demo account using password: DemoPass123!")
         click.echo("Photographer: demo.photographer@provenethic.test | Business: demo.retailer@provenethic.test")

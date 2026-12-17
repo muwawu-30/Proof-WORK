@@ -1,6 +1,6 @@
-# ProVenEthic
+# Firstbrief
 
-ProVenEthic connects emerging photographers with small and medium fashion retailers that need photography support. Photographers build a portfolio and verified project record; retailers post opportunities and review applicants. The MVP is free to use, with any project payments agreed directly and recorded manually.
+Firstbrief connects emerging photographers with small and medium fashion retailers that need photography support. Photographers build a portfolio and verified project record; retailers post opportunities and review applicants. The MVP is free to use, with any project payments agreed directly and recorded manually.
 
 ## Run locally
 

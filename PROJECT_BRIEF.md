@@ -1,7 +1,7 @@
-# ProVenEthic: Project Brief
+# Firstbrief: Project Brief
 
 ## 1. Overview
-ProVenEthic is a skills-based professional platform that connects young
+Firstbrief is a skills-based professional platform that connects young
 photographers with small and medium fashion retailers who need photography
 help. Young people gain real, verified experience for their portfolios.
 Businesses get affordable, trustworthy talent. This is a real working

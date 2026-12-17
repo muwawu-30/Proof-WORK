@@ -1,12 +1,12 @@
 {% extends "base.html" %}
-{% block title %}About ProVenEthic | Verified creative experience{% endblock %}
+{% block title %}About Firstbrief | Verified creative experience{% endblock %}
 {% block content %}
 <section class="hero">
   <div>
-    <p class="eyebrow">About ProVenEthic</p>
+    <p class="eyebrow">About Firstbrief</p>
     <h1>Good work deserves to be seen and trusted.</h1>
-    <p class="lead">ProVenEthic helps emerging photographers build a record of real client work, while fashion retailers find creative support they can rely on.</p>
-    <div class="actions"><a class="button primary" href="{{ url_for('signup') }}">Join ProVenEthic</a><a class="button secondary" href="{{ url_for('photographers') if session.get('role') == 'business' else url_for('browse_projects') if session.get('role') == 'photographer' else url_for('signup') }}">Explore the platform</a></div>
+    <p class="lead">Firstbrief helps emerging photographers build a record of real client work, while fashion retailers find creative support they can rely on.</p>
+    <div class="actions"><a class="button primary" href="{{ url_for('signup') }}">Join Firstbrief</a><a class="button secondary" href="{{ url_for('photographers') if session.get('role') == 'business' else url_for('browse_projects') if session.get('role') == 'photographer' else url_for('signup') }}">Explore the platform</a></div>
   </div>
   <div class="card"><p class="eyebrow">Our first community</p><h2>Photography and fashion retail</h2><p>Small and medium retailers can post internships, volunteer opportunities, and paid project support. Photographers can share their portfolio, apply, and earn verified work history.</p><p class="muted">The platform is free during the MVP. Any project payment is agreed directly and recorded manually.</p></div>
 </section>
